@@ -153,6 +153,7 @@ class DrawActivity : Activity(), CanvasView.Listener {
         leftBar.addView(sizeSlider, LinearLayout.LayoutParams(dp(52), dp(230)))
         leftBar.addView(opacitySlider, LinearLayout.LayoutParams(dp(52), dp(170)).apply { topMargin = dp(8) })
         colorSwatch = View(this)
+        colorSwatch.contentDescription = "현재 색"
         colorSwatch.setOnClickListener { openColor() }
         leftBar.addView(colorSwatch, LinearLayout.LayoutParams(dp(40), dp(40)).apply { topMargin = dp(10) })
         val picker = toolButton("스포이드") { selectTool(Tool.PICKER) }

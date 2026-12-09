@@ -1,0 +1,156 @@
+#!/usr/bin/env bash
+# 에뮬레이터에서 앱을 실제로 조작하며 화면을 캡처하는 점검 스크립트.
+# 결과: smoke/*.png, smoke/steps.txt, smoke/crash.txt
+set -u
+PKG=com.drawpractice.app
+OUT=smoke
+mkdir -p "$OUT"
+LOG="$OUT/steps.txt"
+: > "$LOG"
+
+step() { echo "== $*" | tee -a "$LOG"; }
+shot() { sleep 1; adb exec-out screencap -p > "$OUT/$1.png"; echo "   shot $1" >> "$LOG"; }
+
+# 화면에서 글자(또는 설명)로 버튼을 찾아 누른다
+tap_text() {
+  adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
+  adb pull /sdcard/ui.xml "$OUT/ui.xml" >/dev/null 2>&1
+  python3 - "$1" "$OUT/ui.xml" <<'PY' > "$OUT/tap.txt"
+import sys, re, xml.etree.ElementTree as ET
+want, path = sys.argv[1], sys.argv[2]
+try:
+    root = ET.parse(path).getroot()
+except Exception as e:
+    print("ERR"); sys.exit()
+for n in root.iter("node"):
+    if n.get("text") == want or n.get("content-desc") == want:
+        x1, y1, x2, y2 = map(int, re.findall(r"\d+", n.get("bounds")))
+        print((x1 + x2) // 2, (y1 + y2) // 2); break
+else:
+    print("NOTFOUND")
+PY
+  local r; r=$(cat "$OUT/tap.txt")
+  if [[ "$r" == "NOTFOUND" || "$r" == "ERR" ]]; then
+    echo "   !! 못 찾음: $1" | tee -a "$LOG"; return 1
+  fi
+  adb shell input tap $r
+  echo "   tap '$1' at $r" >> "$LOG"
+  sleep 1
+}
+
+# S펜으로 곡선 그리기: (cx,cy) 중심 반지름 r 원
+pen_circle() {
+  local cx=$1 cy=$2 r=$3
+  local pts; pts=$(python3 -c "
+import math
+for i in range(0, 37):
+    a = i / 36 * 2 * math.pi
+    print(int($cx + $r * math.cos(a)), int($cy + $r * math.sin(a)))")
+  local first=1
+  while read -r x y; do
+    if [[ $first == 1 ]]; then adb shell input stylus motionevent DOWN "$x" "$y"; first=0
+    else adb shell input stylus motionevent MOVE "$x" "$y"; fi
+    last="$x $y"
+  done <<< "$pts"
+  adb shell input stylus motionevent UP $last
+}
+
+adb logcat -c
+step "설치"
+adb install -r app/build/outputs/apk/debug/app-debug.apk | tee -a "$LOG"
+adb shell wm size | tee -a "$LOG"
+
+step "1. 앱 실행 → 갤러리"
+adb shell am start -W -n $PKG/.MainActivity | tee -a "$LOG"
+sleep 3; shot 01_gallery_empty
+
+step "2. 새 그림 만들기"
+tap_text "+ 새 그림"; shot 02_new_dialog
+tap_text "만들기"; sleep 4; shot 03_editor_empty
+
+read W H < <(adb shell wm size | grep -oE '[0-9]+x[0-9]+' | tail -1 | tr 'x' ' ')
+CX=$((W / 2)); CY=$((H / 2))
+echo "   screen ${W}x${H}" >> "$LOG"
+
+step "3. S펜으로 그리기 (얼굴 원 + 선)"
+pen_circle $CX $CY $((H / 6))
+adb shell input stylus swipe $((CX - H / 6)) $((CY + H / 4)) $((CX + H / 6)) $((CY + H / 4)) 500
+adb shell input stylus swipe $CX $((CY + H / 6)) $CX $((CY + H / 3)) 500
+shot 04_drawn
+
+step "4. 손가락 한 개로는 그려지지 않고 화면만 이동해야 함"
+adb shell input touchscreen swipe $((CX + 200)) $((CY)) $((CX + 350)) $((CY + 60)) 400
+shot 05_after_finger_pan
+tap_text "⤢ 맞춤"; shot 06_fit
+
+step "5. 레이어 창"
+tap_text "☰ 레이어"; shot 07_layers
+tap_text "+ 추가"; shot 08_layer_added
+tap_text "표준" && shot 09_blend_dialog && adb shell input keyevent BACK
+tap_text "☰ 레이어"
+
+step "6. 색 선택 창"
+tap_text "현재 색"; shot 10_color_dialog
+tap_text "확인"
+
+step "7. 브러시 설정 (선택된 브러시를 한 번 더)"
+tap_text "✎ 브러시"; shot 11_brush_settings
+tap_text "닫기"
+
+step "8. 채우기 도구로 원 안 채우기"
+tap_text "▨ 채우기"
+adb shell input stylus tap $CX $CY
+shot 12_filled
+
+step "9. 실행 취소 / 다시 실행 버튼"
+tap_text "↶ 취소"; shot 13_undo
+tap_text "↷ 다시"; shot 14_redo
+
+step "10. 대칭 자 / 도형 / 올가미"
+tap_text "✳ 대칭 자"; shot 15_symmetry_dialog
+tap_text "좌우 대칭"; tap_text "닫기"
+tap_text "✎ 브러시"
+adb shell input stylus swipe $((CX - H / 3)) $((CY - H / 3)) $((CX - H / 4)) $((CY - H / 5)) 400
+shot 16_symmetry_drawn
+tap_text "✳ 대칭 자"; tap_text "없음"; tap_text "닫기"
+tap_text "▭ 도형"
+adb shell input stylus swipe $((CX + H / 3)) $((CY - H / 3)) $((CX + H / 2)) $((CY - H / 5)) 400
+tap_text "◌ 올가미 칠"
+adb shell input stylus swipe $((CX - H / 2)) $((CY + H / 3)) $((CX - H / 3)) $((CY + H / 3)) 300
+shot 17_shape_lasso
+
+step "11. 참고·타이머 창"
+tap_text "참고·타이머"; shot 18_reference
+tap_text "1분" && shot 19_interval && adb shell input keyevent BACK
+tap_text "✕"
+
+step "12. 좌우 반전 보기"
+tap_text "⇋ 반전"; shot 20_flipped
+tap_text "⇋ 반전"
+
+step "13. 메뉴 / 사용법"
+tap_text "⋮"; shot 21_menu
+tap_text "제스처·단축키 안내"; shot 22_help
+tap_text "확인"
+
+step "14. 내보내기"
+tap_text "내보내기"; tap_text "PNG로 갤러리에 저장 (배경 포함)"; sleep 3; shot 23_exported
+adb shell ls /sdcard/Pictures/DrawPractice/ | tee -a "$LOG"
+
+step "15. 갤러리로 돌아가기 (자동 저장)"
+tap_text "◀ 갤러리"; sleep 4; shot 24_gallery_saved
+
+step "16. 다시 열어서 그림이 남아 있는지"
+tap_text "D01"
+sleep 4; shot 25_reopened
+adb shell input keyevent BACK; sleep 3
+
+step "17. 회전 (가로↔세로)"
+adb shell settings put system accelerometer_rotation 0
+adb shell settings put system user_rotation 1; sleep 3; shot 26_rotated_gallery
+adb shell settings put system user_rotation 0; sleep 2
+
+step "크래시 확인"
+adb logcat -d | grep -E "FATAL EXCEPTION|AndroidRuntime|Process: $PKG" -A 25 > "$OUT/crash.txt" || true
+adb logcat -d | grep -iE "drawpractice|DrawActivity|CanvasView" | tail -200 > "$OUT/app_log.txt" || true
+if grep -q "FATAL EXCEPTION" "$OUT/crash.txt"; then echo "!! 크래시 발생" | tee -a "$LOG"; else echo "크래시 없음" | tee -a "$LOG"; fi

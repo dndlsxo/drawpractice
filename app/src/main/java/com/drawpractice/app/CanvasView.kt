@@ -209,6 +209,13 @@ class CanvasView(context: Context) : View(context) {
         invalidate()
     }
 
+    /** 캔버스 좌표 → 화면 좌표 (테스트용) */
+    fun docToView(x: Float, y: Float): FloatArray {
+        val p = floatArrayOf(x, y)
+        viewMatrix.mapPoints(p)
+        return p
+    }
+
     private fun currentScale(m: Matrix = baseMatrix): Float {
         val v = FloatArray(9)
         m.getValues(v)
