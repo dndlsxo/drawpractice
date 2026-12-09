@@ -517,6 +517,11 @@ class CanvasViewTest {
         setup(2000, 2000)
         val out = android.graphics.Bitmap.createBitmap(1000, 800, android.graphics.Bitmap.Config.ARGB_8888)
         ui { cv.draw(android.graphics.Canvas(out)) }
+        // 확인용으로 사진 폴더에 남김 (점검 스크립트가 가져감)
+        ProjectStore.exportPng(ctx, out, "seamtest")
+        val v0 = cv.docToView(256f, 1000f)
+        val crop = android.graphics.Bitmap.createBitmap(out, v0[0].toInt() - 10, v0[1].toInt() - 10, 20, 20)
+        ProjectStore.exportPng(ctx, android.graphics.Bitmap.createScaledBitmap(crop, 400, 400, false), "seamcrop")
         for (k in 1..7) {
             val v = cv.docToView(k * 256f, 1000f)
             for (dx in -2..2) {

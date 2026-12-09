@@ -84,7 +84,11 @@ adb shell settings put secure immersive_mode_confirmations confirmed
 step "설치"
 adb install -r app/build/outputs/apk/debug/app-debug.apk | tee -a "$LOG"
 adb shell wm size | tee -a "$LOG"
-sleep 20   # 부팅 직후 런처가 안정될 때까지
+# 에뮬레이터 런처가 느려서 '응답 없음' 창을 자주 띄우므로 꺼 둠 (앱 점검과 무관)
+adb shell pm disable-user --user 0 com.google.android.apps.nexuslauncher 2>&1 | tee -a "$LOG"
+sleep 10
+# 테스트가 남긴 그림(타일 경계 확인용) 가져오기
+adb pull /sdcard/Pictures/DrawPractice "$OUT/test_pictures" >/dev/null 2>&1 || true
 
 step "1. 앱 실행 → 갤러리"
 adb shell am start -W -n $PKG/.MainActivity | tee -a "$LOG"
