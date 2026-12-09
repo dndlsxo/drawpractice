@@ -68,7 +68,8 @@ class CanvasView(context: Context) : View(context) {
     var shapeType = ShapeType.LINE
     var shapeFill = false
     var fillTolerance = 25
-    var fillReferenceAll = false
+    /** 채우기 경계를 모든 레이어 기준으로 찾음 (선화와 색칠 레이어가 따로일 때 자연스러움) */
+    var fillReferenceAll = true
     var flipped = false
         set(v) { field = v; updateMatrix() }
     /** 저장 중에는 그리기 잠금 */

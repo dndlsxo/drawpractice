@@ -518,7 +518,7 @@ class DrawActivity : Activity(), CanvasView.Listener {
         cv.color = prefs.int("color", 0xFF000000.toInt())
         cv.brushType = try { BrushType.valueOf(prefs.str("brushType", "PEN")) } catch (e: Exception) { BrushType.PEN }
         cv.fillTolerance = prefs.int("fillTolerance", 25)
-        cv.fillReferenceAll = prefs.bool("fillRefAll", false)
+        cv.fillReferenceAll = prefs.bool("fillRefAll2", true)
         val t = try { Tool.valueOf(prefs.str("tool", "BRUSH")) } catch (e: Exception) { Tool.BRUSH }
         selectTool(if (t == Tool.PICKER) Tool.BRUSH else t)
     }
@@ -536,7 +536,7 @@ class DrawActivity : Activity(), CanvasView.Listener {
         prefs.put("color", cv.color)
         prefs.put("brushType", cv.brushType.name)
         prefs.put("fillTolerance", cv.fillTolerance)
-        prefs.put("fillRefAll", cv.fillReferenceAll)
+        prefs.put("fillRefAll2", cv.fillReferenceAll)
     }
 
     // =====================================================================

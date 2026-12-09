@@ -86,7 +86,8 @@ class ReferencePanel(context: Context, private val onPickImages: () -> Unit, pri
         val header = context.hbox()
         header.addView(context.label("✥ 참고", 13f), LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
         header.addView(timerText)
-        val close = context.label("  ✕", 18f)
+        val close = context.label("✕", 18f)
+        close.setPadding(context.dp(14), 0, context.dp(4), 0)
         close.setOnClickListener { stop(); onClose() }
         header.addView(close)
         var downX = 0f; var downY = 0f; var startX = 0f; var startY = 0f

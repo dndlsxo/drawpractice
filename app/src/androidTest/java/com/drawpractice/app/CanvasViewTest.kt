@@ -291,6 +291,18 @@ class CanvasViewTest {
         assertEquals("바깥은 그대로", 0, alphaAt(50, 50))
     }
 
+    @Test fun fillOnSeparateLayerUsesLineArtBelow() {
+        setup()
+        ui { cv.tool = Tool.SHAPE; cv.shapeType = ShapeType.RECT; cv.shapeFill = false; cv.brushSize = 4f }
+        penStroke(100f, 100f, 300f, 250f)
+        val lineLayer = cv.doc.current
+        ui { cv.addLayer(); cv.tool = Tool.FILL; cv.color = Color.RED }
+        tap(200f, 175f)
+        assertTrue("새 레이어에 사각형 안쪽만 채워짐", close(layerPixel(200, 175), Color.RED) && alphaAt(200, 175) == 255)
+        assertEquals("사각형 바깥은 비어 있음", 0, alphaAt(50, 50))
+        assertEquals("선화 레이어는 그대로", 0, alphaAt(200, 175, lineLayer))
+    }
+
     @Test fun shapeEllipseFilledAndLine() {
         setup()
         ui { cv.tool = Tool.SHAPE; cv.shapeType = ShapeType.ELLIPSE; cv.shapeFill = true }
