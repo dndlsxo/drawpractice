@@ -98,7 +98,8 @@ class CanvasView(context: Context) : View(context) {
     private val srcPaint = Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC) }
     private val clearPaint = Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR) }
     private val strokePaint = Paint(Paint.FILTER_BITMAP_FLAG)
-    private val tilePaint = Paint()
+    // 안티에일리어싱을 끄면 타일 가장자리가 반투명하게 섞이지 않아 경계선이 생기지 않음
+    private val tilePaint = Paint().apply { isAntiAlias = false; isFilterBitmap = true }
     private val dab = DabPainter()
 
     // ---------- 화면 변환 ----------
@@ -348,7 +349,7 @@ class CanvasView(context: Context) : View(context) {
         val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val c = Canvas(out)
         c.scale(s, s)
-        val p = Paint(Paint.FILTER_BITMAP_FLAG)
+        val p = Paint().apply { isAntiAlias = false; isFilterBitmap = true }
         for (i in tiles.indices) drawTile(c, i, p)
         return out
     }

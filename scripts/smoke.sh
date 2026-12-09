@@ -188,4 +188,4 @@ adb shell settings put system user_rotation 0; sleep 2
 step "크래시 확인"
 adb logcat -d | grep -E "FATAL EXCEPTION|AndroidRuntime|Process: $PKG" -A 25 > "$OUT/crash.txt" || true
 adb logcat -d | grep -iE "drawpractice|DrawActivity|CanvasView" | tail -200 > "$OUT/app_log.txt" || true
-if grep -q "FATAL EXCEPTION" "$OUT/crash.txt"; then echo "!! 크래시 발생" | tee -a "$LOG"; else echo "크래시 없음" | tee -a "$LOG"; fi
+if grep -q "Process: $PKG" "$OUT/crash.txt"; then echo "!! 크래시 발생" | tee -a "$LOG"; else echo "크래시 없음" | tee -a "$LOG"; fi
