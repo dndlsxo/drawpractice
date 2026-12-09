@@ -12,7 +12,29 @@ step() { echo "== $*" | tee -a "$LOG"; }
 shot() { sleep 1; adb exec-out screencap -p > "$OUT/$1.png"; echo "   shot $1" >> "$LOG"; }
 
 # 화면에서 글자(또는 설명)로 버튼을 찾아 누른다
+# 에뮬레이터 자체의 "응답 없음" 창이 뜨면 '기다리기'를 눌러 닫음
+dismiss_anr() {
+  if grep -q "isn't responding" "$OUT/ui.xml" 2>/dev/null; then
+    python3 - "$OUT/ui.xml" <<'PY' | while read -r x y; do adb shell input tap "$x" "$y"; done
+import sys, re, xml.etree.ElementTree as ET
+for n in ET.parse(sys.argv[1]).getroot().iter("node"):
+    if n.get("text") == "Wait":
+        x1, y1, x2, y2 = map(int, re.findall(r"\d+", n.get("bounds"))); print((x1+x2)//2, (y1+y2)//2); break
+PY
+    echo "   (시스템 응답 없음 창 닫음)" >> "$LOG"; sleep 2; return 0
+  fi
+  return 1
+}
+
 tap_text() {
+  _tap_once "$1" && return 0
+  dismiss_anr && _tap_once "$1" && return 0
+  echo "   !! 못 찾음: $1" | tee -a "$LOG"
+  cp "$OUT/ui.xml" "$OUT/notfound_$(date +%s%N).xml" 2>/dev/null
+  return 1
+}
+
+_tap_once() {
   rm -f "$OUT/ui.xml"
   local dumpmsg; dumpmsg=$(adb shell uiautomator dump /sdcard/ui.xml 2>&1)
   adb pull /sdcard/ui.xml "$OUT/ui.xml" >/dev/null 2>&1
@@ -32,8 +54,6 @@ else:
 PY
   local r; r=$(cat "$OUT/tap.txt")
   if [[ "$r" == "NOTFOUND" || "$r" == "ERR" ]]; then
-    echo "   !! 못 찾음: $1 ($r / $dumpmsg)" | tee -a "$LOG"
-    cp "$OUT/ui.xml" "$OUT/notfound_$(date +%s%N).xml" 2>/dev/null
     return 1
   fi
   adb shell input tap $r
@@ -64,6 +84,7 @@ adb shell settings put secure immersive_mode_confirmations confirmed
 step "설치"
 adb install -r app/build/outputs/apk/debug/app-debug.apk | tee -a "$LOG"
 adb shell wm size | tee -a "$LOG"
+sleep 20   # 부팅 직후 런처가 안정될 때까지
 
 step "1. 앱 실행 → 갤러리"
 adb shell am start -W -n $PKG/.MainActivity | tee -a "$LOG"

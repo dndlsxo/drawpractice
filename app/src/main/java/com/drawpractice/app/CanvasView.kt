@@ -363,12 +363,18 @@ class CanvasView(context: Context) : View(context) {
     // 그리기 표시
     // =====================================================================
 
+    /**
+     * 타일 하나를 그린다. 오른쪽·아래에 이웃 타일이 있으면 가장자리 여백(AP)만큼 겹쳐 그려서
+     * 축소·회전된 화면에서 타일 사이에 가는 줄(틈)이 생기지 않게 한다. (뒤에 그리는 타일이 겹친 부분을 덮음)
+     */
     private fun drawTile(c: Canvas, i: Int, p: Paint) {
         val b = tiles[i]
         val tx = i % cols; val ty = i / cols
         val w = b.width - 2 * AP; val h = b.height - 2 * AP
-        tileSrc.set(AP, AP, AP + w, AP + h)
-        tileDst.set((tx * T).toFloat(), (ty * T).toFloat(), (tx * T + w).toFloat(), (ty * T + h).toFloat())
+        val ex = if (tx < cols - 1) AP else 0
+        val ey = if (ty < rows - 1) AP else 0
+        tileSrc.set(AP, AP, AP + w + ex, AP + h + ey)
+        tileDst.set((tx * T).toFloat(), (ty * T).toFloat(), (tx * T + w + ex).toFloat(), (ty * T + h + ey).toFloat())
         c.drawBitmap(b, tileSrc, tileDst, p)
     }
 
