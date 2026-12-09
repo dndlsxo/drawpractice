@@ -499,7 +499,7 @@ class DrawActivity : Activity(), CanvasView.Listener {
             } catch (e: Throwable) { false }
             runOnUiThread {
                 cv.inputLocked = false
-                toast(if (ok) "사진 앱의 Pictures/DrawPractice에 저장했어요" else "내보내기에 실패했어요")
+                toast(if (ok) "사진 앱의 Pictures/$APP_NAME 폴더에 저장했어요" else "내보내기에 실패했어요")
             }
         }.start()
     }

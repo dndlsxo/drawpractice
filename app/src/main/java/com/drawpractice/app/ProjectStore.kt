@@ -218,13 +218,13 @@ object ProjectStore {
     }
 
     // ---------- 내보내기 ----------
-    /** 사진 앱(갤러리)의 Pictures/DrawPractice 폴더에 PNG로 저장 */
+    /** 사진 앱(갤러리)의 Pictures/선긋기 폴더에 PNG로 저장 */
     fun exportPng(ctx: Context, bmp: Bitmap, name: String): Uri? {
         val resolver = ctx.contentResolver
         val values = ContentValues().apply {
             put(MediaStore.Images.Media.DISPLAY_NAME, "${name}_${System.currentTimeMillis() / 1000}.png")
             put(MediaStore.Images.Media.MIME_TYPE, "image/png")
-            put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/DrawPractice")
+            put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/" + APP_NAME)
             put(MediaStore.Images.Media.IS_PENDING, 1)
         }
         val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return null

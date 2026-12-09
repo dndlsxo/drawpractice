@@ -6,7 +6,7 @@
     <application
         android:allowBackup="true"
         android:icon="@mipmap/ic_launcher"
-        android:label="그림 연습"
+        android:label="선긋기"
         android:largeHeap="true"
         android:hardwareAccelerated="true"
         android:theme="@android:style/Theme.Material.NoActionBar">

@@ -48,7 +48,7 @@ class MainActivity : Activity() {
 
         val header = hbox()
         header.setPadding(dp(16), dp(10), dp(12), dp(6))
-        header.addView(label("그림 연습", 22f), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        header.addView(label(APP_NAME, 22f), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         val newBtn = toolButton("+ 새 그림") { newCanvasDialog() }
         newBtn.setActive(true)
         header.addView(newBtn)
@@ -233,7 +233,7 @@ class MainActivity : Activity() {
                 ProjectStore.exportPng(this, bmp, m.name) != null
             } catch (e: Throwable) { false }
             runOnUiThread {
-                Toast.makeText(this, if (ok) "사진 앱의 Pictures/DrawPractice에 저장했어요" else "내보내기에 실패했어요", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, if (ok) "사진 앱의 Pictures/$APP_NAME 폴더에 저장했어요" else "내보내기에 실패했어요", Toast.LENGTH_SHORT).show()
             }
         }.start()
     }

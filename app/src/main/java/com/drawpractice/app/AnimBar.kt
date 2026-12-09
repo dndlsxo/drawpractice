@@ -121,10 +121,10 @@ class AnimBar(private val act: Activity, private val cv: CanvasView, private val
                     0 -> {
                         // 너무 짧으면 재생기가 건너뛰므로 최소 2초가 되도록 반복
                         val rep = maxOf(1, (2 * fps + frames.size - 1) / maxOf(1, frames.size))
-                        if (AnimExport.exportMp4(act, frames, fps, rep, name) != null) "동영상을 Movies/DrawPractice에 저장했어요" else "저장 실패"
+                        if (AnimExport.exportMp4(act, frames, fps, rep, name) != null) "동영상을 Movies/$APP_NAME 폴더에 저장했어요" else "저장 실패"
                     }
-                    1 -> if (AnimExport.exportGif(act, frames, fps, loop, name) != null) "GIF를 Pictures/DrawPractice에 저장했어요" else "저장 실패"
-                    else -> "PNG ${AnimExport.exportPngFrames(act, frames, name)}장을 Pictures/DrawPractice에 저장했어요"
+                    1 -> if (AnimExport.exportGif(act, frames, fps, loop, name) != null) "GIF를 Pictures/$APP_NAME 폴더에 저장했어요" else "저장 실패"
+                    else -> "PNG ${AnimExport.exportPngFrames(act, frames, name)}장을 Pictures/$APP_NAME 폴더에 저장했어요"
                 }
             } catch (e: Throwable) {
                 "내보내기 실패: ${e.javaClass.simpleName}"

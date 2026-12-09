@@ -20,6 +20,9 @@ import android.widget.TextView
 import org.json.JSONArray
 import org.json.JSONObject
 
+/** 앱 이름. 내보낸 그림이 저장되는 사진 폴더 이름으로도 쓴다 */
+const val APP_NAME = "선긋기"
+
 const val C_BAR = 0xEE202024.toInt()
 const val C_BTN = 0xFF33343A.toInt()
 const val C_ACTIVE = 0xFF2F6FDE.toInt()
