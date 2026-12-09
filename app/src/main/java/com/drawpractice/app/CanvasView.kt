@@ -76,6 +76,11 @@ class CanvasView(context: Context) : View(context) {
 
     // ---------- 타일 합성 ----------
     private val T = 256
+    private val AP = 1
+    private val tileSrc = Rect()
+    private val tileDst = RectF()
+    /** 화면 맞춤 때 비워 둘 가장자리(툴바 자리) */
+    val fitInsets = Rect()
     private var cols = 0
     private var rows = 0
     private lateinit var tiles: Array<Bitmap>
@@ -173,12 +178,13 @@ class CanvasView(context: Context) : View(context) {
             val tx = i % cols; val ty = i / cols
             val w = min(T, d.width - tx * T)
             val h = min(T, d.height - ty * T)
-            Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            // 가장자리 1픽셀씩 이웃 타일 내용을 더 담아 둠 → 확대/축소 시 타일 경계선이 보이지 않음
+            Bitmap.createBitmap(w + 2 * AP, h + 2 * AP, Bitmap.Config.ARGB_8888)
         }
         tileCanvases = Array(tiles.size) { Canvas(tiles[it]) }
-        tempA = Bitmap.createBitmap(T, T, Bitmap.Config.ARGB_8888)
-        tempB = Bitmap.createBitmap(T, T, Bitmap.Config.ARGB_8888)
-        tempS = Bitmap.createBitmap(T, T, Bitmap.Config.ARGB_8888)
+        tempA = Bitmap.createBitmap(T + 2 * AP, T + 2 * AP, Bitmap.Config.ARGB_8888)
+        tempB = Bitmap.createBitmap(T + 2 * AP, T + 2 * AP, Bitmap.Config.ARGB_8888)
+        tempS = Bitmap.createBitmap(T + 2 * AP, T + 2 * AP, Bitmap.Config.ARGB_8888)
         strokeBmp = Bitmap.createBitmap(d.width, d.height, Bitmap.Config.ARGB_8888)
         strokeCanvas = Canvas(strokeBmp)
         ready = true
@@ -194,10 +200,12 @@ class CanvasView(context: Context) : View(context) {
 
     fun fitToView() {
         if (!ready || width == 0) return
-        val s = min(width * 0.92f / doc.width, height * 0.92f / doc.height)
+        val aw = (width - fitInsets.left - fitInsets.right).coerceAtLeast(width / 2)
+        val ah = (height - fitInsets.top - fitInsets.bottom).coerceAtLeast(height / 2)
+        val s = min(aw * 0.95f / doc.width, ah * 0.95f / doc.height)
         baseMatrix.reset()
         baseMatrix.setScale(s, s)
-        baseMatrix.postTranslate((width - doc.width * s) / 2f, (height - doc.height * s) / 2f)
+        baseMatrix.postTranslate(fitInsets.left + (aw - doc.width * s) / 2f, fitInsets.top + (ah - doc.height * s) / 2f)
         fitted = true
         updateMatrix()
     }
@@ -234,10 +242,11 @@ class CanvasView(context: Context) : View(context) {
 
     fun recomposite(r: RectF) {
         if (!ready) return
-        val x0 = max(0, floor(r.left / T).toInt())
-        val y0 = max(0, floor(r.top / T).toInt())
-        val x1 = min(cols - 1, floor((r.right - 0.001f) / T).toInt())
-        val y1 = min(rows - 1, floor((r.bottom - 0.001f) / T).toInt())
+        // 이웃 타일의 가장자리 여백(AP)까지 갱신되도록 1픽셀 넓힘
+        val x0 = max(0, floor((r.left - AP) / T).toInt())
+        val y0 = max(0, floor((r.top - AP) / T).toInt())
+        val x1 = min(cols - 1, floor((r.right + AP - 0.001f) / T).toInt())
+        val y1 = min(rows - 1, floor((r.bottom + AP - 0.001f) / T).toInt())
         if (x1 < x0 || y1 < y0) return
         for (ty in y0..y1) for (tx in x0..x1) composeTile(ty * cols + tx)
         invalidate()
@@ -245,7 +254,7 @@ class CanvasView(context: Context) : View(context) {
 
     private fun composeTile(i: Int) {
         val tx = i % cols; val ty = i / cols
-        composeRegion(tileCanvases[i], tx * T, ty * T, tempA, tempB, tempS, true)
+        composeRegion(tileCanvases[i], tx * T - AP, ty * T - AP, tempA, tempB, tempS, true)
     }
 
     /**
@@ -340,22 +349,28 @@ class CanvasView(context: Context) : View(context) {
         val c = Canvas(out)
         c.scale(s, s)
         val p = Paint(Paint.FILTER_BITMAP_FLAG)
-        for (i in tiles.indices) {
-            val tx = i % cols; val ty = i / cols
-            c.drawBitmap(tiles[i], (tx * T).toFloat(), (ty * T).toFloat(), p)
-        }
+        for (i in tiles.indices) drawTile(c, i, p)
         return out
     }
 
     fun compositePixel(x: Int, y: Int): Int {
         if (x < 0 || y < 0 || x >= doc.width || y >= doc.height) return color
         val tx = x / T; val ty = y / T
-        return tiles[ty * cols + tx].getPixel(x - tx * T, y - ty * T)
+        return tiles[ty * cols + tx].getPixel(x - tx * T + AP, y - ty * T + AP)
     }
 
     // =====================================================================
     // 그리기 표시
     // =====================================================================
+
+    private fun drawTile(c: Canvas, i: Int, p: Paint) {
+        val b = tiles[i]
+        val tx = i % cols; val ty = i / cols
+        val w = b.width - 2 * AP; val h = b.height - 2 * AP
+        tileSrc.set(AP, AP, AP + w, AP + h)
+        tileDst.set((tx * T).toFloat(), (ty * T).toFloat(), (tx * T + w).toFloat(), (ty * T + h).toFloat())
+        c.drawBitmap(b, tileSrc, tileDst, p)
+    }
 
     override fun onDraw(canvas: Canvas) {
         canvas.drawColor(0xFF3A3A3E.toInt())
@@ -373,9 +388,7 @@ class CanvasView(context: Context) : View(context) {
         val x1 = min(cols - 1, floor(vr.right / T).toInt())
         val y1 = min(rows - 1, floor(vr.bottom / T).toInt())
         tilePaint.isFilterBitmap = sc < 2.5f
-        for (ty in y0..y1) for (tx in x0..x1) {
-            canvas.drawBitmap(tiles[ty * cols + tx], (tx * T).toFloat(), (ty * T).toFloat(), tilePaint)
-        }
+        for (ty in y0..y1) for (tx in x0..x1) drawTile(canvas, ty * cols + tx, tilePaint)
 
         // 대칭 자 안내선
         if (symmetry != Symmetry.NONE && (tool == Tool.BRUSH || tool == Tool.ERASER)) {

@@ -59,6 +59,8 @@ for i in range(0, 37):
 }
 
 adb logcat -c
+# 전체 화면 첫 안내(Viewing full screen)가 버튼을 가리지 않도록
+adb shell settings put secure immersive_mode_confirmations confirmed
 step "설치"
 adb install -r app/build/outputs/apk/debug/app-debug.apk | tee -a "$LOG"
 adb shell wm size | tee -a "$LOG"
@@ -69,14 +71,19 @@ sleep 3; shot 01_gallery_empty
 
 step "2. 새 그림 만들기"
 tap_text "+ 새 그림"; shot 02_new_dialog
-tap_text "만들기"; sleep 4; shot 03_editor_empty
+tap_text "만들기"; sleep 4
+tap_text "Got it" || true
+shot 03_editor_empty
 
 read W H < <(adb shell wm size | grep -oE '[0-9]+x[0-9]+' | tail -1 | tr 'x' ' ')
 CX=$((W / 2)); CY=$((H / 2))
 echo "   screen ${W}x${H}" >> "$LOG"
 
-step "3. S펜으로 그리기 (얼굴 원 + 선)"
-pen_circle $CX $CY $((H / 6))
+step "3. S펜으로 그리기 (삼각형 + 선)"
+R=$((H / 6))
+adb shell input stylus swipe $CX $((CY - R)) $((CX + R)) $((CY + R)) 500
+adb shell input stylus swipe $((CX + R)) $((CY + R)) $((CX - R)) $((CY + R)) 500
+adb shell input stylus swipe $((CX - R)) $((CY + R)) $CX $((CY - R)) 500
 adb shell input stylus swipe $((CX - H / 6)) $((CY + H / 4)) $((CX + H / 6)) $((CY + H / 4)) 500
 adb shell input stylus swipe $CX $((CY + H / 6)) $CX $((CY + H / 3)) 500
 shot 04_drawn
@@ -102,7 +109,7 @@ tap_text "닫기"
 
 step "8. 채우기 도구로 원 안 채우기"
 tap_text "▨ 채우기"
-adb shell input stylus tap $CX $CY
+adb shell input stylus tap $CX $((CY + R / 2))
 shot 12_filled
 
 step "9. 실행 취소 / 다시 실행 버튼"

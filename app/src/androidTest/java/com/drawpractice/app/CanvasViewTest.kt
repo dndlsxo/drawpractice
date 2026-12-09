@@ -512,6 +512,20 @@ class CanvasViewTest {
         }
     }
 
+    @Test fun noSeamsBetweenTilesWhenZoomedOut() {
+        // 2000×2000 문서를 화면에 맞춰 축소해서 그렸을 때 타일 경계(256px마다)에 줄이 생기지 않아야 함
+        setup(2000, 2000)
+        val out = android.graphics.Bitmap.createBitmap(1000, 800, android.graphics.Bitmap.Config.ARGB_8888)
+        ui { cv.draw(android.graphics.Canvas(out)) }
+        for (k in 1..7) {
+            val v = cv.docToView(k * 256f, 1000f)
+            for (dx in -2..2) {
+                val c = out.getPixel(v[0].toInt() + dx, v[1].toInt())
+                assertTrue("타일 경계 x=${k * 256}에서 줄이 보임: ${hex(c)}", close(c, Color.WHITE, 6))
+            }
+        }
+    }
+
     @Test fun bigCanvasPerformance() {
         // 2000×2000 문서에서 긴 획 하나가 너무 느리지 않은지 (에뮬레이터 기준 넉넉하게)
         setup(2000, 2000)

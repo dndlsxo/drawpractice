@@ -62,6 +62,7 @@ class DrawActivity : Activity(), CanvasView.Listener {
         root.setBackgroundColor(0xFF3A3A3E.toInt())
         cv = CanvasView(this)
         cv.listener = this
+        cv.fitInsets.set(dp(70), dp(56), dp(8), dp(60))
         root.addView(cv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
         buildTopBar()
