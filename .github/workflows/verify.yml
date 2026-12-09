@@ -4,6 +4,9 @@ name: Verify on emulator
 on:
   workflow_dispatch:
 
+permissions:
+  contents: write   # 결과를 verify-output 브랜치에 올리기 위해
+
 jobs:
   verify:
     runs-on: ubuntu-latest
@@ -41,6 +44,32 @@ jobs:
           script: |
             ./gradlew connectedDebugAndroidTest --continue || touch tests_failed
             bash scripts/smoke.sh || true
+
+      - name: Print test summary
+        if: always()
+        run: |
+          for f in $(find app/build/outputs/androidTest-results -name "*.xml"); do
+            grep -o '<testsuite [^>]*>' "$f"
+            python3 - "$f" <<'PY'
+          import sys, xml.etree.ElementTree as ET
+          r = ET.parse(sys.argv[1]).getroot()
+          for tc in r.iter('testcase'):
+              f = tc.find('failure')
+              print(('FAIL ' if f is not None else 'ok   ') + tc.get('name') + '  ' + tc.get('time', ''))
+              if f is not None: print('     ' + (f.text or '')[:600].replace('\n', '\n     '))
+          PY
+          done
+
+      - name: Push screenshots to verify-output branch
+        if: always()
+        run: |
+          mkdir -p /tmp/out && cp -r smoke /tmp/out/ 2>/dev/null || true
+          find app/build/outputs/androidTest-results -name "*.xml" -exec cp {} /tmp/out/ \; 2>/dev/null || true
+          cd /tmp/out
+          git init -q -b verify-output
+          git config user.name "verify-bot"; git config user.email "verify-bot@users.noreply.github.com"
+          git add -A && git commit -q -m "verify run ${{ github.run_number }}"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" verify-output
 
       - name: Upload results
         if: always()

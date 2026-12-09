@@ -13,7 +13,8 @@ shot() { sleep 1; adb exec-out screencap -p > "$OUT/$1.png"; echo "   shot $1" >
 
 # 화면에서 글자(또는 설명)로 버튼을 찾아 누른다
 tap_text() {
-  adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
+  rm -f "$OUT/ui.xml"
+  local dumpmsg; dumpmsg=$(adb shell uiautomator dump /sdcard/ui.xml 2>&1)
   adb pull /sdcard/ui.xml "$OUT/ui.xml" >/dev/null 2>&1
   python3 - "$1" "$OUT/ui.xml" <<'PY' > "$OUT/tap.txt"
 import sys, re, xml.etree.ElementTree as ET
@@ -31,7 +32,9 @@ else:
 PY
   local r; r=$(cat "$OUT/tap.txt")
   if [[ "$r" == "NOTFOUND" || "$r" == "ERR" ]]; then
-    echo "   !! 못 찾음: $1" | tee -a "$LOG"; return 1
+    echo "   !! 못 찾음: $1 ($r / $dumpmsg)" | tee -a "$LOG"
+    cp "$OUT/ui.xml" "$OUT/notfound_$(date +%s%N).xml" 2>/dev/null
+    return 1
   fi
   adb shell input tap $r
   echo "   tap '$1' at $r" >> "$LOG"
