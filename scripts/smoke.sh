@@ -88,7 +88,7 @@ adb shell wm size | tee -a "$LOG"
 adb shell pm disable-user --user 0 com.google.android.apps.nexuslauncher 2>&1 | tee -a "$LOG"
 sleep 10
 # 테스트가 남긴 그림(타일 경계 확인용) 가져오기
-adb pull "/sdcard/Pictures/선긋기" "$OUT/test_pictures" >/dev/null 2>&1 || true
+adb pull "/sdcard/Pictures/끄적" "$OUT/test_pictures" >/dev/null 2>&1 || true
 
 step "1. 앱 실행 → 갤러리"
 adb shell am start -W -n $PKG/.MainActivity | tee -a "$LOG"
@@ -170,7 +170,7 @@ tap_text "확인"
 
 step "14. 내보내기"
 tap_text "내보내기"; tap_text "PNG로 갤러리에 저장 (배경 포함)"; sleep 3; shot 23_exported
-adb shell ls "/sdcard/Pictures/선긋기/" | tee -a "$LOG"
+adb shell ls "/sdcard/Pictures/끄적/" | tee -a "$LOG"
 
 step "14-1. 필터: 톤 커브 (미리보기 후 적용)"
 tap_text "필터"; shot 30_filter_menu

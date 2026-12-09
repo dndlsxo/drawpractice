@@ -39,12 +39,12 @@ jobs:
       - name: Rename APK
         run: |
           mkdir -p dist
-          cp app/build/outputs/apk/release/*.apk dist/Seongeutgi.apk
+          cp app/build/outputs/apk/release/*.apk dist/Kkeujeok.apk
           ls -la dist
 
       - uses: actions/upload-artifact@v4
         with:
-          name: Seongeutgi-apk
+          name: Kkeujeok-apk
           path: dist/*.apk
 
       # 태블릿 브라우저에서 바로 받을 수 있도록 Releases에도 올림
@@ -53,7 +53,7 @@ jobs:
         if: env.KEYSTORE_B64 != ''
         with:
           tag_name: build-${{ github.run_number }}
-          name: 선긋기 build ${{ github.run_number }}
+          name: 끄적 build ${{ github.run_number }}
           body: |
-            **Seongeutgi.apk** (선긋기)를 받아서 설치하세요. 새 버전은 기존 앱 위에 덮어 설치돼요(그림은 그대로 남아요).
+            **Kkeujeok.apk** (끄적)를 받아서 설치하세요. 새 버전은 기존 앱 위에 덮어 설치돼요(그림은 그대로 남아요).
           files: dist/*.apk

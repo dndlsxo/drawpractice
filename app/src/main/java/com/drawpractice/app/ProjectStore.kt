@@ -218,7 +218,7 @@ object ProjectStore {
     }
 
     // ---------- 내보내기 ----------
-    /** 사진 앱(갤러리)의 Pictures/선긋기 폴더에 PNG로 저장 */
+    /** 사진 앱(갤러리)의 Pictures/끄적 폴더에 PNG로 저장 */
     fun exportPng(ctx: Context, bmp: Bitmap, name: String): Uri? {
         val resolver = ctx.contentResolver
         val values = ContentValues().apply {
