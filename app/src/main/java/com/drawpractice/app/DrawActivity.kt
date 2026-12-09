@@ -1,0 +1,596 @@
+package com.drawpractice.app
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.view.Gravity
+import android.view.KeyEvent
+import android.view.View
+import android.view.ViewGroup
+import android.view.WindowInsets
+import android.view.WindowInsetsController
+import android.widget.Button
+import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.Toast
+import android.window.OnBackInvokedDispatcher
+import kotlin.math.sqrt
+
+class DrawActivity : Activity(), CanvasView.Listener {
+
+    companion object {
+        const val EXTRA_ID = "id"
+        private const val REQ_IMAGES = 11
+    }
+
+    private lateinit var prefs: Prefs
+    private lateinit var meta: ArtMeta
+    private lateinit var root: FrameLayout
+    private lateinit var cv: CanvasView
+    private lateinit var topBar: LinearLayout
+    private lateinit var leftBar: LinearLayout
+    private lateinit var bottomBar: HorizontalScrollView
+    private lateinit var layersPanel: LayersPanel
+    private var refPanel: ReferencePanel? = null
+    private lateinit var sizeSlider: VerticalSlider
+    private lateinit var opacitySlider: VerticalSlider
+    private lateinit var colorSwatch: View
+    private lateinit var undoBtn: Button
+    private lateinit var redoBtn: Button
+    private lateinit var flipBtn: Button
+    private val toolButtons = HashMap<Tool, Button>()
+    private var loading: ProgressBar? = null
+
+    private var loaded = false
+    private var modified = false
+    private var saving = false
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        prefs = Prefs(this)
+        val id = intent.getStringExtra(EXTRA_ID)
+        val m = if (id != null) ProjectStore.load(this, id) else null
+        if (m == null) { finish(); return }
+        meta = m
+
+        root = FrameLayout(this)
+        root.setBackgroundColor(0xFF3A3A3E.toInt())
+        cv = CanvasView(this)
+        cv.listener = this
+        root.addView(cv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+
+        buildTopBar()
+        buildLeftBar()
+        buildBottomBar()
+        layersPanel = LayersPanel(this, cv)
+        layersPanel.visibility = View.GONE
+        val lpp = FrameLayout.LayoutParams(dp(300), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END)
+        lpp.topMargin = dp(52); lpp.bottomMargin = dp(56)
+        root.addView(layersPanel, lpp)
+
+        loading = ProgressBar(this)
+        root.addView(loading, FrameLayout.LayoutParams(dp(56), dp(56), Gravity.CENTER))
+
+        setContentView(root)
+        applyInsets()
+        hideSystemBars()
+        loadToolSettings()
+        registerBack()
+
+        cv.inputLocked = true
+        Thread {
+            val doc = try { ProjectStore.loadDoc(this, meta) } catch (e: OutOfMemoryError) { null }
+            runOnUiThread {
+                loading?.let { root.removeView(it) }
+                loading = null
+                if (doc == null) {
+                    Toast.makeText(this, "메모리가 부족해서 그림을 열지 못했어요", Toast.LENGTH_LONG).show()
+                    finish()
+                    return@runOnUiThread
+                }
+                cv.setDocument(doc)
+                cv.inputLocked = false
+                loaded = true
+                onHistoryChanged()
+                layersPanel.refresh()
+            }
+        }.start()
+    }
+
+    // =====================================================================
+    // 화면 구성
+    // =====================================================================
+
+    private fun buildTopBar() {
+        topBar = hbox()
+        topBar.setBackgroundColor(C_BAR)
+        topBar.setPadding(dp(4), 0, dp(4), 0)
+        topBar.addView(toolButton("◀ 갤러리") { saveAndExit() })
+        undoBtn = toolButton("↶ 취소") { cv.undo() }
+        redoBtn = toolButton("↷ 다시") { cv.redo() }
+        topBar.addView(undoBtn); topBar.addView(redoBtn)
+        flipBtn = toolButton("⇋ 반전") {
+            cv.flipped = !cv.flipped
+            flipBtn.setActive(cv.flipped)
+        }
+        topBar.addView(flipBtn)
+        topBar.addView(toolButton("⤢ 맞춤") { cv.fitToView() })
+        topBar.addView(toolButton("참고·타이머") { toggleReference() })
+        topBar.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+        topBar.addView(toolButton("저장") { save { toast("저장했어요") } })
+        topBar.addView(toolButton("내보내기") { exportDialog() })
+        topBar.addView(toolButton("⋮") { menu() })
+        val scroll = HorizontalScrollView(this)
+        scroll.isHorizontalScrollBarEnabled = false
+        scroll.isFillViewport = true
+        scroll.addView(topBar)
+        scroll.setBackgroundColor(C_BAR)
+        root.addView(scroll, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52), Gravity.TOP))
+    }
+
+    private fun buildLeftBar() {
+        leftBar = vbox(0)
+        leftBar.gravity = Gravity.CENTER_HORIZONTAL
+        leftBar.background = roundBg(C_BAR, dp(10).toFloat())
+        leftBar.setPadding(dp(4), dp(8), dp(4), dp(8))
+        sizeSlider = VerticalSlider(this, "크기")
+        sizeSlider.onChange = { v ->
+            val size = sliderToSize(v)
+            if (cv.tool == Tool.ERASER) cv.eraserSize = size else cv.brushSize = size
+            sizeSlider.text = fmtSize(size)
+        }
+        opacitySlider = VerticalSlider(this, "불투명")
+        opacitySlider.onChange = { v ->
+            val o = v.coerceIn(0.01f, 1f)
+            if (cv.tool == Tool.ERASER) cv.eraserOpacity = o else cv.brushOpacity = o
+            opacitySlider.text = "${(o * 100).toInt()}%"
+        }
+        leftBar.addView(sizeSlider, LinearLayout.LayoutParams(dp(52), dp(230)))
+        leftBar.addView(opacitySlider, LinearLayout.LayoutParams(dp(52), dp(170)).apply { topMargin = dp(8) })
+        colorSwatch = View(this)
+        colorSwatch.setOnClickListener { openColor() }
+        leftBar.addView(colorSwatch, LinearLayout.LayoutParams(dp(40), dp(40)).apply { topMargin = dp(10) })
+        val picker = toolButton("스포이드") { selectTool(Tool.PICKER) }
+        picker.textSize = 10f
+        toolButtons[Tool.PICKER] = picker
+        leftBar.addView(picker, LinearLayout.LayoutParams(dp(52), dp(36)).apply { topMargin = dp(6) })
+        val lp = FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.START or Gravity.CENTER_VERTICAL)
+        lp.leftMargin = dp(6)
+        root.addView(leftBar, lp)
+    }
+
+    private fun buildBottomBar() {
+        val row = hbox()
+        row.setPadding(dp(4), 0, dp(4), 0)
+        fun tb(t: Tool, label: String) {
+            val b = toolButton(label) { if (cv.tool == t) toolSettings(t) else selectTool(t) }
+            toolButtons[t] = b
+            row.addView(b)
+        }
+        tb(Tool.BRUSH, "✎ 브러시")
+        tb(Tool.ERASER, "⌫ 지우개")
+        tb(Tool.FILL, "▨ 채우기")
+        tb(Tool.LASSO_FILL, "◌ 올가미 칠")
+        tb(Tool.LASSO_ERASE, "◌ 올가미 지움")
+        tb(Tool.SHAPE, "▭ 도형")
+        row.addView(toolButton("✳ 대칭 자") { symmetryDialog() })
+        row.addView(toolButton("☰ 레이어") { toggleLayers() })
+        row.addView(toolButton("⚙ 설정") { toolSettings(cv.tool) })
+        bottomBar = HorizontalScrollView(this)
+        bottomBar.isHorizontalScrollBarEnabled = false
+        bottomBar.setBackgroundColor(C_BAR)
+        bottomBar.addView(row)
+        root.addView(bottomBar, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56), Gravity.BOTTOM))
+    }
+
+    private fun applyInsets() {
+        root.setOnApplyWindowInsetsListener { v, insets ->
+            val sys = if (Build.VERSION.SDK_INT >= 30)
+                insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+            else null
+            @Suppress("DEPRECATION")
+            val l = sys?.left ?: insets.systemWindowInsetLeft
+            @Suppress("DEPRECATION")
+            val t = sys?.top ?: insets.systemWindowInsetTop
+            @Suppress("DEPRECATION")
+            val r = sys?.right ?: insets.systemWindowInsetRight
+            @Suppress("DEPRECATION")
+            val b = sys?.bottom ?: insets.systemWindowInsetBottom
+            v.setPadding(l, t, r, b)
+            insets
+        }
+    }
+
+    private fun hideSystemBars() {
+        if (Build.VERSION.SDK_INT >= 30) {
+            window.insetsController?.let {
+                it.hide(WindowInsets.Type.systemBars())
+                it.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            }
+        } else {
+            @Suppress("DEPRECATION")
+            window.decorView.systemUiVisibility = (View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                or View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION)
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) hideSystemBars()
+    }
+
+    // =====================================================================
+    // 도구
+    // =====================================================================
+
+    private fun sliderToSize(v: Float) = 0.5f + 399.5f * v * v
+    private fun sizeToSlider(s: Float) = sqrt(((s - 0.5f) / 399.5f).coerceIn(0f, 1f))
+    private fun fmtSize(s: Float) = if (s < 10) String.format("%.1f", s) else s.toInt().toString()
+
+    private fun selectTool(t: Tool) {
+        cv.tool = t
+        for ((k, b) in toolButtons) b.setActive(k == t)
+        syncSliders()
+        prefs.put("tool", t.name)
+    }
+
+    private fun syncSliders() {
+        val eraser = cv.tool == Tool.ERASER
+        val size = if (eraser) cv.eraserSize else cv.brushSize
+        val op = if (eraser) cv.eraserOpacity else cv.brushOpacity
+        sizeSlider.value = sizeToSlider(size); sizeSlider.text = fmtSize(size)
+        opacitySlider.value = op; opacitySlider.text = "${(op * 100).toInt()}%"
+        colorSwatch.background = roundBg(cv.color, dp(8).toFloat(), dp(2), 0xFFFFFFFF.toInt())
+    }
+
+    private fun openColor() {
+        ColorDialog.show(this, cv.color) { c ->
+            cv.color = c
+            if (cv.tool == Tool.PICKER || cv.tool == Tool.ERASER) selectTool(Tool.BRUSH)
+            syncSliders()
+        }
+    }
+
+    private fun toolSettings(t: Tool) {
+        val box = vbox(20)
+        var title = ""
+        when (t) {
+            Tool.BRUSH, Tool.PICKER -> {
+                title = "브러시 설정"
+                box.addView(label("브러시 종류"))
+                val types = BrushType.values()
+                val group = android.widget.RadioGroup(this)
+                types.forEachIndexed { i, bt ->
+                    val rb = android.widget.RadioButton(this)
+                    rb.text = bt.label; rb.id = 1000 + i; rb.setTextColor(C_TEXT)
+                    group.addView(rb)
+                }
+                group.check(1000 + cv.brushType.ordinal)
+                group.setOnCheckedChangeListener { _, id -> cv.brushType = types[id - 1000] }
+                box.addView(group)
+                seekRow(box, "손떨림 보정", 100, (cv.stabilization * 100).toInt(), { "$it" }) { cv.stabilization = it / 100f }
+                checkRow(box, "필압으로 굵기 조절", cv.pressureSize) { cv.pressureSize = it }
+                checkRow(box, "필압으로 진하기 조절", cv.pressureOpacity) { cv.pressureOpacity = it }
+                checkRow(box, "S펜으로만 그리기 (손가락은 화면 이동)", cv.stylusOnly) { cv.stylusOnly = it }
+                box.addView(label("팁: 손떨림 보정은 0~20이 연습에 좋아요. S펜 옆 버튼을 누른 채 그리면 지우개가 돼요.", 11f, 0xFF999999.toInt()))
+            }
+            Tool.ERASER -> {
+                title = "지우개 설정"
+                checkRow(box, "부드러운 가장자리", cv.eraserSoft) { cv.eraserSoft = it }
+                checkRow(box, "필압으로 굵기 조절", cv.pressureSize) { cv.pressureSize = it }
+            }
+            Tool.FILL -> {
+                title = "채우기 설정"
+                seekRow(box, "허용 범위", 100, cv.fillTolerance, { "$it" }) { cv.fillTolerance = it }
+                checkRow(box, "모든 레이어를 보고 채우기 (선화 레이어가 따로 있을 때)", cv.fillReferenceAll) { cv.fillReferenceAll = it }
+                box.addView(label("채움 진하기는 왼쪽 불투명 슬라이더를 따라요.", 11f, 0xFF999999.toInt()))
+            }
+            Tool.SHAPE -> {
+                title = "도형 설정"
+                val group = android.widget.RadioGroup(this)
+                ShapeType.values().forEachIndexed { i, st ->
+                    val rb = android.widget.RadioButton(this)
+                    rb.text = st.label; rb.id = 2000 + i; rb.setTextColor(C_TEXT)
+                    group.addView(rb)
+                }
+                group.check(2000 + cv.shapeType.ordinal)
+                group.setOnCheckedChangeListener { _, id -> cv.shapeType = ShapeType.values()[id - 2000] }
+                box.addView(group)
+                checkRow(box, "안을 채우기 (사각형·타원)", cv.shapeFill) { cv.shapeFill = it }
+                box.addView(label("테두리는 지금 브러시 종류와 크기로 그려져요.", 11f, 0xFF999999.toInt()))
+            }
+            Tool.LASSO_FILL, Tool.LASSO_ERASE -> {
+                title = "올가미"
+                box.addView(label("손가락이나 펜으로 둘레를 그리면, 그 안을 현재 색으로 칠하거나(올가미 칠) 지워요(올가미 지움).\n큰 면을 한 번에 칠할 때 좋아요."))
+            }
+        }
+        val scroll = android.widget.ScrollView(this); scroll.addView(box)
+        AlertDialog.Builder(this).setTitle(title).setView(scroll)
+            .setPositiveButton("닫기", null)
+            .setOnDismissListener { saveToolSettings() }
+            .show()
+    }
+
+    private fun symmetryDialog() {
+        val box = vbox(20)
+        val group = android.widget.RadioGroup(this)
+        Symmetry.values().forEachIndexed { i, s ->
+            val rb = android.widget.RadioButton(this)
+            rb.text = s.label; rb.id = 3000 + i; rb.setTextColor(C_TEXT)
+            group.addView(rb)
+        }
+        group.check(3000 + cv.symmetry.ordinal)
+        group.setOnCheckedChangeListener { _, id -> cv.symmetry = Symmetry.values()[id - 3000] }
+        box.addView(group)
+        seekRow(box, "방사 대칭 개수", 22, cv.radialCount - 2, { "${it + 2}" }) { cv.radialCount = it + 2; cv.invalidate() }
+        box.addView(label("대칭 자는 브러시·지우개에 적용되고, 캔버스 가운데를 기준으로 해요.", 11f, 0xFF999999.toInt()))
+        AlertDialog.Builder(this).setTitle("대칭 자").setView(box).setPositiveButton("닫기", null).show()
+    }
+
+    private fun toggleLayers() {
+        if (layersPanel.visibility == View.VISIBLE) layersPanel.visibility = View.GONE
+        else { layersPanel.visibility = View.VISIBLE; layersPanel.refresh() }
+    }
+
+    private fun toggleReference() {
+        val p = refPanel
+        if (p != null) {
+            p.stop(); root.removeView(p); refPanel = null
+            return
+        }
+        val np = ReferencePanel(this, onPickImages = { pickImages() }, onClose = {
+            refPanel?.let { root.removeView(it) }; refPanel = null
+        })
+        val lp = FrameLayout.LayoutParams(dp(340), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END)
+        lp.topMargin = dp(60); lp.rightMargin = dp(12)
+        root.addView(np, lp)
+        refPanel = np
+    }
+
+    @Suppress("DEPRECATION")
+    private fun pickImages() {
+        val i = Intent(Intent.ACTION_OPEN_DOCUMENT)
+        i.addCategory(Intent.CATEGORY_OPENABLE)
+        i.type = "image/*"
+        i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+        startActivityForResult(i, REQ_IMAGES)
+    }
+
+    @Deprecated("framework Activity API")
+    @Suppress("DEPRECATION")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != REQ_IMAGES || resultCode != RESULT_OK || data == null) return
+        val uris = mutableListOf<Uri>()
+        val clip = data.clipData
+        if (clip != null) for (k in 0 until clip.itemCount) uris.add(clip.getItemAt(k).uri)
+        else data.data?.let { uris.add(it) }
+        if (uris.isNotEmpty()) refPanel?.setImages(uris)
+    }
+
+    private fun menu() {
+        val items = arrayOf(
+            "캔버스 배경색 바꾸기",
+            (if (cv.stylusOnly) "✓ " else "") + "S펜으로만 그리기",
+            "화면 확대·회전 초기화",
+            "제스처·단축키 안내",
+            "그림 이름 바꾸기",
+        )
+        AlertDialog.Builder(this).setItems(items) { _, w ->
+            when (w) {
+                0 -> ColorDialog.show(this, cv.doc.bgColor, "캔버스 배경색") { cv.setBackground(it) }
+                1 -> { cv.stylusOnly = !cv.stylusOnly; saveToolSettings() }
+                2 -> { cv.flipped = false; flipBtn.setActive(false); cv.fitToView() }
+                3 -> helpDialog()
+                4 -> ColorDialog.askText(this, "그림 이름", meta.name) { meta.name = it; modified = true }
+            }
+        }.show()
+    }
+
+    private fun helpDialog() {
+        val msg = """
+            [손가락 제스처]
+            • 두 손가락 벌리기/돌리기/끌기: 확대·회전·이동 (0도 근처에서 자동으로 바로 맞춰짐)
+            • 두 손가락 톡: 실행 취소
+            • 세 손가락 톡: 다시 실행
+            • S펜만 그리기가 켜져 있으면 한 손가락은 화면 이동
+
+            [S펜]
+            • 옆 버튼을 누른 채 그리기: 지우개
+            • 화면 위에 펜을 띄우면 브러시 크기 원이 보여요
+
+            [도구]
+            • 선택된 도구 버튼을 한 번 더 누르면 설정이 열려요
+
+            [키보드 단축키 (블루투스 키보드)]
+            • Ctrl+Z 실행 취소, Ctrl+Y 또는 Ctrl+Shift+Z 다시 실행, Ctrl+S 저장
+            • B 브러시, E 지우개, G 채우기, I 스포이드, U 도형
+            • [ ] 크기 줄이기/늘리기, F 좌우 반전, 0 화면 맞춤, L 레이어 창
+        """.trimIndent()
+        AlertDialog.Builder(this).setTitle("사용법").setMessage(msg).setPositiveButton("확인", null).show()
+    }
+
+    private fun exportDialog() {
+        val items = arrayOf("PNG로 갤러리에 저장 (배경 포함)", "PNG로 갤러리에 저장 (투명 배경)")
+        AlertDialog.Builder(this).setTitle("내보내기").setItems(items) { _, w ->
+            export(withBg = w == 0)
+        }.show()
+    }
+
+    private fun export(withBg: Boolean) {
+        if (!loaded) return
+        cv.inputLocked = true
+        toast("내보내는 중…")
+        Thread {
+            val ok = try {
+                val bmp = cv.flatten(withBg)
+                val uri = ProjectStore.exportPng(this, bmp, meta.name)
+                bmp.recycle()
+                uri != null
+            } catch (e: Throwable) { false }
+            runOnUiThread {
+                cv.inputLocked = false
+                toast(if (ok) "사진 앱의 Pictures/DrawPractice에 저장했어요" else "내보내기에 실패했어요")
+            }
+        }.start()
+    }
+
+    // =====================================================================
+    // 저장
+    // =====================================================================
+
+    private fun save(then: (() -> Unit)?) {
+        if (!loaded) { then?.invoke(); return }
+        if (saving) return
+        saving = true
+        cv.inputLocked = true
+        val doc = cv.doc
+        Thread {
+            var err: Throwable? = null
+            try {
+                val thumb = cv.thumbnail(480)
+                ProjectStore.saveDoc(this, meta, doc, thumb)
+                thumb.recycle()
+            } catch (e: Throwable) { err = e }
+            val error = err
+            runOnUiThread {
+                saving = false
+                cv.inputLocked = false
+                if (error == null) modified = false
+                else toast("저장에 실패했어요: ${error.javaClass.simpleName}")
+                then?.invoke()
+            }
+        }.start()
+    }
+
+    private fun saveAndExit() {
+        if (!loaded) { finish(); return }
+        if (!modified) { finish(); return }
+        toast("저장하는 중…")
+        save { finish() }
+    }
+
+    private fun registerBack() {
+        if (Build.VERSION.SDK_INT >= 33) {
+            onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT) {
+                saveAndExit()
+            }
+        }
+    }
+
+    @Deprecated("framework Activity API")
+    @Suppress("DEPRECATION")
+    override fun onBackPressed() {
+        saveAndExit()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        if (!this::cv.isInitialized) return
+        saveToolSettings()
+        if (loaded && modified && !isFinishing) save(null)
+    }
+
+    override fun onDestroy() {
+        refPanel?.stop()
+        refPanel = null
+        super.onDestroy()
+    }
+
+    private fun loadToolSettings() {
+        cv.brushSize = prefs.float("brushSize", 8f)
+        cv.brushOpacity = prefs.float("brushOpacity", 1f)
+        cv.eraserSize = prefs.float("eraserSize", 40f)
+        cv.eraserOpacity = prefs.float("eraserOpacity", 1f)
+        cv.eraserSoft = prefs.bool("eraserSoft", false)
+        cv.stabilization = prefs.float("stabilization", 0.15f)
+        cv.pressureSize = prefs.bool("pressureSize", true)
+        cv.pressureOpacity = prefs.bool("pressureOpacity", false)
+        cv.stylusOnly = prefs.bool("stylusOnly", true)
+        cv.color = prefs.int("color", 0xFF000000.toInt())
+        cv.brushType = try { BrushType.valueOf(prefs.str("brushType", "PEN")) } catch (e: Exception) { BrushType.PEN }
+        cv.fillTolerance = prefs.int("fillTolerance", 25)
+        cv.fillReferenceAll = prefs.bool("fillRefAll", false)
+        val t = try { Tool.valueOf(prefs.str("tool", "BRUSH")) } catch (e: Exception) { Tool.BRUSH }
+        selectTool(if (t == Tool.PICKER) Tool.BRUSH else t)
+    }
+
+    private fun saveToolSettings() {
+        prefs.put("brushSize", cv.brushSize)
+        prefs.put("brushOpacity", cv.brushOpacity)
+        prefs.put("eraserSize", cv.eraserSize)
+        prefs.put("eraserOpacity", cv.eraserOpacity)
+        prefs.put("eraserSoft", cv.eraserSoft)
+        prefs.put("stabilization", cv.stabilization)
+        prefs.put("pressureSize", cv.pressureSize)
+        prefs.put("pressureOpacity", cv.pressureOpacity)
+        prefs.put("stylusOnly", cv.stylusOnly)
+        prefs.put("color", cv.color)
+        prefs.put("brushType", cv.brushType.name)
+        prefs.put("fillTolerance", cv.fillTolerance)
+        prefs.put("fillRefAll", cv.fillReferenceAll)
+    }
+
+    // =====================================================================
+    // CanvasView.Listener
+    // =====================================================================
+
+    override fun onHistoryChanged() {
+        undoBtn.alpha = if (cv.history.canUndo) 1f else 0.4f
+        redoBtn.alpha = if (cv.history.canRedo) 1f else 0.4f
+    }
+
+    override fun onLayersChanged() {
+        layersPanel.refresh()
+    }
+
+    override fun onColorPicked(color: Int) {
+        syncSliders()
+    }
+
+    override fun onModified() {
+        modified = true
+        layersPanel.refreshCurrentThumb()
+    }
+
+    // =====================================================================
+    // 키보드 단축키
+    // =====================================================================
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        if (!loaded) return super.onKeyDown(keyCode, event)
+        if (event.isCtrlPressed) {
+            when (keyCode) {
+                KeyEvent.KEYCODE_Z -> { if (event.isShiftPressed) cv.redo() else cv.undo(); return true }
+                KeyEvent.KEYCODE_Y -> { cv.redo(); return true }
+                KeyEvent.KEYCODE_S -> { save { toast("저장했어요") }; return true }
+            }
+        }
+        when (keyCode) {
+            KeyEvent.KEYCODE_B -> selectTool(Tool.BRUSH)
+            KeyEvent.KEYCODE_E -> selectTool(Tool.ERASER)
+            KeyEvent.KEYCODE_G -> selectTool(Tool.FILL)
+            KeyEvent.KEYCODE_I -> selectTool(Tool.PICKER)
+            KeyEvent.KEYCODE_U -> selectTool(Tool.SHAPE)
+            KeyEvent.KEYCODE_F -> { cv.flipped = !cv.flipped; flipBtn.setActive(cv.flipped) }
+            KeyEvent.KEYCODE_0 -> cv.fitToView()
+            KeyEvent.KEYCODE_L -> toggleLayers()
+            KeyEvent.KEYCODE_LEFT_BRACKET, KeyEvent.KEYCODE_RIGHT_BRACKET -> {
+                val f = if (keyCode == KeyEvent.KEYCODE_LEFT_BRACKET) 0.85f else 1.18f
+                if (cv.tool == Tool.ERASER) cv.eraserSize = (cv.eraserSize * f).coerceIn(0.5f, 400f)
+                else cv.brushSize = (cv.brushSize * f).coerceIn(0.5f, 400f)
+                syncSliders()
+            }
+            else -> return super.onKeyDown(keyCode, event)
+        }
+        return true
+    }
+
+    private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_SHORT).show()
+}

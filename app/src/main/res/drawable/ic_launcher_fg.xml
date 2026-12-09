@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- 종이 -->
+    <path android:fillColor="#FFFFFFFF" android:pathData="M30,30 L72,30 L72,78 L30,78 Z" />
+    <!-- 선 -->
+    <path android:strokeColor="#FF2D3A5A" android:strokeWidth="3" android:strokeLineCap="round"
+        android:pathData="M37,64 C44,50 52,70 60,54" />
+    <!-- 연필 -->
+    <path android:fillColor="#FFFFC048" android:pathData="M62,66 L80,40 L86,44 L68,70 Z" />
+    <path android:fillColor="#FFF2D3A6" android:pathData="M62,66 L68,70 L60,74 Z" />
+    <path android:fillColor="#FF333333" android:pathData="M60,74 L62.6,72.3 L61.2,71.4 Z" />
+</vector>
