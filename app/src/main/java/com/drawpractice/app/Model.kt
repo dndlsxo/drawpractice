@@ -50,6 +50,13 @@ class Layer(var bitmap: Bitmap, var name: String) {
     var blend = "NORMAL"
     var alphaLock = false
     var clipping = false
+    /** 조정 레이어이면 보정 설정 (이때 bitmap은 1×1 자리표시) */
+    var adjust: Adjustment? = null
+    /** 벡터 레이어이면 선 목록 (bitmap은 선들을 그려 둔 결과) */
+    var vector: MutableList<VStroke>? = null
+
+    val isAdjust get() = adjust != null
+    val isVector get() = vector != null
 
     fun props() = LayerProps(name, visible, opacity, blend, alphaLock, clipping)
     fun apply(p: LayerProps) {
@@ -66,8 +73,39 @@ class Layer(var bitmap: Bitmap, var name: String) {
     }
 }
 
+/** 애니메이션 설정: 레이어 하나가 프레임 하나 */
+class AnimSettings(
+    var enabled: Boolean = false,
+    var fps: Int = 8,
+    var onionBefore: Int = 1,
+    var onionAfter: Int = 1,
+    var onionOpacity: Float = 0.3f,
+    /** 맨 아래 레이어를 모든 프레임에 깔리는 배경으로 씀 */
+    var bgLayer: Boolean = false,
+    var loop: Boolean = true,
+) {
+    fun toJson(): org.json.JSONObject = org.json.JSONObject().apply {
+        put("enabled", enabled); put("fps", fps); put("onionBefore", onionBefore); put("onionAfter", onionAfter)
+        put("onionOpacity", onionOpacity.toDouble()); put("bgLayer", bgLayer); put("loop", loop)
+    }
+
+    companion object {
+        fun fromJson(o: org.json.JSONObject?): AnimSettings {
+            if (o == null) return AnimSettings()
+            return AnimSettings(
+                o.optBoolean("enabled", false), o.optInt("fps", 8), o.optInt("onionBefore", 1), o.optInt("onionAfter", 1),
+                o.optDouble("onionOpacity", 0.3).toFloat(), o.optBoolean("bgLayer", false), o.optBoolean("loop", true),
+            )
+        }
+    }
+}
+
 class Doc(val width: Int, val height: Int) {
     val layers = ArrayList<Layer>()
+    var anim = AnimSettings()
+
+    /** 애니메이션 프레임 순서 (배경 레이어 제외, 아래→위) */
+    fun frames(): List<Layer> = if (anim.bgLayer && layers.size > 1) layers.subList(1, layers.size) else layers
     lateinit var current: Layer
     var bgColor: Int = Color.WHITE
     var layerCounter = 1
@@ -111,6 +149,9 @@ class RemoveLayerEdit(val layer: Layer, val index: Int) : Edit() {
 class MoveLayerEdit(val from: Int, val to: Int) : Edit()
 class PropsEdit(val layer: Layer, val before: LayerProps, val after: LayerProps) : Edit()
 class BgEdit(val before: Int, val after: Int) : Edit()
+class AdjEdit(val layer: Layer, val before: Adjustment?, val after: Adjustment?) : Edit()
+/** 벡터 선 목록 변경 (null = 래스터 레이어) */
+class VectorEdit(val layer: Layer, val before: List<VStroke>?, val after: List<VStroke>?) : Edit()
 class CompoundEdit(val edits: List<Edit>) : Edit() {
     override val bytes: Long get() = edits.sumOf { it.bytes }
 }

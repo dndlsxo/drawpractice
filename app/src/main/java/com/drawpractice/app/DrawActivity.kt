@@ -37,6 +37,10 @@ class DrawActivity : Activity(), CanvasView.Listener {
     private lateinit var bottomBar: HorizontalScrollView
     private lateinit var layersPanel: LayersPanel
     private var refPanel: ReferencePanel? = null
+    private lateinit var animBar: AnimBar
+    private lateinit var vectorBar: LinearLayout
+    private lateinit var vectorCount: android.widget.TextView
+    private var shortcutMap: Map<String, String> = emptyMap()
     private lateinit var sizeSlider: VerticalSlider
     private lateinit var opacitySlider: VerticalSlider
     private lateinit var colorSwatch: View
@@ -68,6 +72,13 @@ class DrawActivity : Activity(), CanvasView.Listener {
         buildTopBar()
         buildLeftBar()
         buildBottomBar()
+        buildVectorBar()
+        animBar = AnimBar(this, cv) { animBar.refresh(); layersPanel.refresh() }
+        animBar.visibility = View.GONE
+        val alp = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM)
+        alp.bottomMargin = dp(56)
+        root.addView(animBar, alp)
+        shortcutMap = Shortcuts.load(this)
         layersPanel = LayersPanel(this, cv)
         layersPanel.visibility = View.GONE
         val lpp = FrameLayout.LayoutParams(dp(300), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END)
@@ -97,6 +108,7 @@ class DrawActivity : Activity(), CanvasView.Listener {
                 cv.setDocument(doc)
                 cv.inputLocked = false
                 loaded = true
+                updateAnimUi()
                 onHistoryChanged()
                 layersPanel.refresh()
             }
@@ -122,6 +134,7 @@ class DrawActivity : Activity(), CanvasView.Listener {
         topBar.addView(flipBtn)
         topBar.addView(toolButton("⤢ 맞춤") { cv.fitToView() })
         topBar.addView(toolButton("참고·타이머") { toggleReference() })
+        topBar.addView(toolButton("필터") { if (loaded) FilterUi.filterMenu(this, cv) })
         topBar.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
         topBar.addView(toolButton("저장") { save { toast("저장했어요") } })
         topBar.addView(toolButton("내보내기") { exportDialog() })
@@ -180,6 +193,7 @@ class DrawActivity : Activity(), CanvasView.Listener {
         tb(Tool.LASSO_FILL, "◌ 올가미 칠")
         tb(Tool.LASSO_ERASE, "◌ 올가미 지움")
         tb(Tool.SHAPE, "▭ 도형")
+        tb(Tool.VECTOR_EDIT, "✒ 벡터 편집")
         row.addView(toolButton("✳ 대칭 자") { symmetryDialog() })
         row.addView(toolButton("☰ 레이어") { toggleLayers() })
         row.addView(toolButton("⚙ 설정") { toolSettings(cv.tool) })
@@ -188,6 +202,35 @@ class DrawActivity : Activity(), CanvasView.Listener {
         bottomBar.setBackgroundColor(C_BAR)
         bottomBar.addView(row)
         root.addView(bottomBar, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56), Gravity.BOTTOM))
+    }
+
+    private fun buildVectorBar() {
+        vectorBar = hbox()
+        vectorBar.background = roundBg(C_BAR, dp(10).toFloat())
+        vectorBar.setPadding(dp(6), 0, dp(6), 0)
+        vectorCount = label("선을 눌러 선택", 13f)
+        vectorCount.setPadding(dp(6), 0, dp(6), 0)
+        vectorBar.addView(vectorCount)
+        vectorBar.addView(toolButton("삭제") { cv.vectorDeleteSelected() })
+        vectorBar.addView(toolButton("현재 색 적용") { cv.vectorRecolor(cv.color) })
+        vectorBar.addView(toolButton("현재 굵기 적용") { cv.vectorResize(cv.brushSize) })
+        vectorBar.addView(toolButton("크게") { cv.vectorScale(1.1f) })
+        vectorBar.addView(toolButton("작게") { cv.vectorScale(1f / 1.1f) })
+        vectorBar.addView(toolButton("전체 선택") { cv.vectorSelectAll() })
+        vectorBar.addView(toolButton("해제") { cv.vectorClearSelection() })
+        vectorBar.visibility = View.GONE
+        val lp = FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL)
+        lp.topMargin = dp(58)
+        root.addView(vectorBar, lp)
+    }
+
+    fun artName(): String = meta.name
+
+    private fun updateAnimUi() {
+        val on = cv.doc.anim.enabled
+        animBar.visibility = if (on) View.VISIBLE else View.GONE
+        cv.fitInsets.bottom = dp(if (on) 180 else 60)
+        if (on) animBar.refresh()
     }
 
     private fun applyInsets() {
@@ -238,6 +281,7 @@ class DrawActivity : Activity(), CanvasView.Listener {
     private fun selectTool(t: Tool) {
         cv.tool = t
         for ((k, b) in toolButtons) b.setActive(k == t)
+        if (this::vectorBar.isInitialized) vectorBar.visibility = if (t == Tool.VECTOR_EDIT) View.VISIBLE else View.GONE
         syncSliders()
         prefs.put("tool", t.name)
     }
@@ -306,6 +350,12 @@ class DrawActivity : Activity(), CanvasView.Listener {
                 box.addView(group)
                 checkRow(box, "안을 채우기 (사각형·타원)", cv.shapeFill) { cv.shapeFill = it }
                 box.addView(label("테두리는 지금 브러시 종류와 크기로 그려져요.", 11f, 0xFF999999.toInt()))
+            }
+            Tool.VECTOR_EDIT -> {
+                title = "벡터 편집"
+                box.addView(label("벡터 레이어(레이어 창 → + 벡터)에 그린 선은 나중에 하나씩 고칠 수 있어요.\n\n" +
+                    "• 선을 누르면 선택, 끌면 이동\n• 위쪽 막대에서 삭제·색/굵기 바꾸기·크기 조절\n" +
+                    "• 벡터 레이어에서 지우개는 닿은 선을 통째로 지워요\n• 레이어 창의 '래스터화'로 일반 레이어로 바꿀 수 있어요"))
             }
             Tool.LASSO_FILL, Tool.LASSO_ERASE -> {
                 title = "올가미"
@@ -383,6 +433,8 @@ class DrawActivity : Activity(), CanvasView.Listener {
             "화면 확대·회전 초기화",
             "제스처·단축키 안내",
             "그림 이름 바꾸기",
+            if (cv.doc.anim.enabled) "애니메이션 모드 끄기" else "애니메이션 모드 켜기 (레이어 = 프레임)",
+            "키보드 단축키 설정",
         )
         AlertDialog.Builder(this).setItems(items) { _, w ->
             when (w) {
@@ -391,6 +443,13 @@ class DrawActivity : Activity(), CanvasView.Listener {
                 2 -> { cv.flipped = false; flipBtn.setActive(false); cv.fitToView() }
                 3 -> helpDialog()
                 4 -> ColorDialog.askText(this, "그림 이름", meta.name) { meta.name = it; modified = true }
+                5 -> {
+                    cv.setAnimation(!cv.doc.anim.enabled)
+                    updateAnimUi()
+                    cv.fitToView()
+                    if (cv.doc.anim.enabled) toast("애니메이션 모드: 레이어 하나가 프레임 하나예요")
+                }
+                6 -> Shortcuts.settingsDialog(this) { shortcutMap = Shortcuts.load(this) }
             }
         }.show()
     }
@@ -412,8 +471,10 @@ class DrawActivity : Activity(), CanvasView.Listener {
 
             [키보드 단축키 (블루투스 키보드)]
             • Ctrl+Z 실행 취소, Ctrl+Y 또는 Ctrl+Shift+Z 다시 실행, Ctrl+S 저장
-            • B 브러시, E 지우개, G 채우기, I 스포이드, U 도형
-            • [ ] 크기 줄이기/늘리기, F 좌우 반전, 0 화면 맞춤, L 레이어 창
+            • B 브러시, E 지우개, G 채우기, I 스포이드, U 도형, V 벡터 편집
+            • [ ] 크기, - = 불투명도, F 좌우 반전, 0 화면 맞춤, L 레이어 창
+            • 애니메이션: 스페이스 재생, , . 이전/다음 프레임
+            • ⋮ 메뉴 → '키보드 단축키 설정'에서 원하는 키로 바꿀 수 있어요
         """.trimIndent()
         AlertDialog.Builder(this).setTitle("사용법").setMessage(msg).setPositiveButton("확인", null).show()
     }
@@ -550,6 +611,17 @@ class DrawActivity : Activity(), CanvasView.Listener {
 
     override fun onLayersChanged() {
         layersPanel.refresh()
+        if (cv.doc.anim.enabled) animBar.refresh()
+    }
+
+    override fun onMessage(text: String) = toast(text)
+
+    override fun onVectorSelection(count: Int) {
+        vectorCount.text = if (count == 0) "선을 눌러 선택" else "${count}개 선택"
+    }
+
+    override fun onPlaybackChanged(playing: Boolean) {
+        if (cv.doc.anim.enabled) animBar.onPlaybackChanged()
     }
 
     override fun onColorPicked(color: Int) {
@@ -566,32 +638,52 @@ class DrawActivity : Activity(), CanvasView.Listener {
     // =====================================================================
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
-        if (!loaded) return super.onKeyDown(keyCode, event)
-        if (event.isCtrlPressed) {
-            when (keyCode) {
-                KeyEvent.KEYCODE_Z -> { if (event.isShiftPressed) cv.redo() else cv.undo(); return true }
-                KeyEvent.KEYCODE_Y -> { cv.redo(); return true }
-                KeyEvent.KEYCODE_S -> { save { toast("저장했어요") }; return true }
-            }
+        if (!loaded || Shortcuts.isModifierOnly(keyCode)) return super.onKeyDown(keyCode, event)
+        val action = Shortcuts.lookup(shortcutMap, Shortcuts.specOf(event)) ?: return super.onKeyDown(keyCode, event)
+        runShortcut(action)
+        return true
+    }
+
+    private fun runShortcut(action: String) {
+        fun frameStep(d: Int) {
+            val frames = cv.doc.frames()
+            if (frames.isEmpty()) return
+            val i = (frames.indexOf(cv.doc.current) + d + frames.size) % frames.size
+            cv.selectLayer(frames[i])
         }
-        when (keyCode) {
-            KeyEvent.KEYCODE_B -> selectTool(Tool.BRUSH)
-            KeyEvent.KEYCODE_E -> selectTool(Tool.ERASER)
-            KeyEvent.KEYCODE_G -> selectTool(Tool.FILL)
-            KeyEvent.KEYCODE_I -> selectTool(Tool.PICKER)
-            KeyEvent.KEYCODE_U -> selectTool(Tool.SHAPE)
-            KeyEvent.KEYCODE_F -> { cv.flipped = !cv.flipped; flipBtn.setActive(cv.flipped) }
-            KeyEvent.KEYCODE_0 -> cv.fitToView()
-            KeyEvent.KEYCODE_L -> toggleLayers()
-            KeyEvent.KEYCODE_LEFT_BRACKET, KeyEvent.KEYCODE_RIGHT_BRACKET -> {
-                val f = if (keyCode == KeyEvent.KEYCODE_LEFT_BRACKET) 0.85f else 1.18f
+        when (action) {
+            "undo" -> cv.undo()
+            "redo", "redo2" -> cv.redo()
+            "save" -> save { toast("저장했어요") }
+            "brush" -> selectTool(Tool.BRUSH)
+            "eraser" -> selectTool(Tool.ERASER)
+            "fill" -> selectTool(Tool.FILL)
+            "picker" -> selectTool(Tool.PICKER)
+            "shape" -> selectTool(Tool.SHAPE)
+            "lasso" -> selectTool(Tool.LASSO_FILL)
+            "vector" -> selectTool(Tool.VECTOR_EDIT)
+            "sizeDown", "sizeUp" -> {
+                val f = if (action == "sizeDown") 0.85f else 1.18f
                 if (cv.tool == Tool.ERASER) cv.eraserSize = (cv.eraserSize * f).coerceIn(0.5f, 400f)
                 else cv.brushSize = (cv.brushSize * f).coerceIn(0.5f, 400f)
                 syncSliders()
             }
-            else -> return super.onKeyDown(keyCode, event)
+            "opacityDown", "opacityUp" -> {
+                val d = if (action == "opacityDown") -0.1f else 0.1f
+                if (cv.tool == Tool.ERASER) cv.eraserOpacity = (cv.eraserOpacity + d).coerceIn(0.05f, 1f)
+                else cv.brushOpacity = (cv.brushOpacity + d).coerceIn(0.05f, 1f)
+                syncSliders()
+            }
+            "flip" -> { cv.flipped = !cv.flipped; flipBtn.setActive(cv.flipped) }
+            "fit" -> cv.fitToView()
+            "layers" -> toggleLayers()
+            "newLayer" -> cv.addLayer()
+            "color" -> openColor()
+            "filter" -> FilterUi.filterMenu(this, cv)
+            "play" -> if (cv.doc.anim.enabled) { if (cv.playing) cv.stopPlayback() else cv.startPlayback() }
+            "prevFrame" -> if (cv.doc.anim.enabled) frameStep(-1)
+            "nextFrame" -> if (cv.doc.anim.enabled) frameStep(1)
         }
-        return true
     }
 
     private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_SHORT).show()

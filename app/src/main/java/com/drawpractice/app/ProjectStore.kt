@@ -27,12 +27,14 @@ class ArtMeta(
     var layersJson: JSONArray = JSONArray(),
     var currentIndex: Int = 0,
     var layerCounter: Int = 1,
+    var animJson: JSONObject? = null,
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id); put("name", name); put("width", width); put("height", height)
         put("folder", folder); put("order", order); put("trashed", trashed); put("trashedAt", trashedAt)
         put("modified", modified); put("bgColor", bgColor); put("layers", layersJson)
         put("current", currentIndex); put("layerCounter", layerCounter)
+        if (animJson != null) put("anim", animJson)
     }
 
     companion object {
@@ -50,6 +52,7 @@ class ArtMeta(
             layersJson = o.optJSONArray("layers") ?: JSONArray(),
             currentIndex = o.optInt("current", 0),
             layerCounter = o.optInt("layerCounter", 1),
+            animJson = o.optJSONObject("anim"),
         )
     }
 }
@@ -116,23 +119,33 @@ object ProjectStore {
             val fname = "L${token}_$i.png"
             FileOutputStream(File(d, fname)).use { l.bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
             written.add(fname)
-            arr.put(JSONObject().apply {
+            val o = JSONObject().apply {
                 put("file", fname); put("name", l.name); put("visible", l.visible)
                 put("opacity", l.opacity.toDouble()); put("blend", l.blend)
                 put("alphaLock", l.alphaLock); put("clipping", l.clipping)
-            })
+            }
+            l.adjust?.let { o.put("adjust", it.toJson()) }
+            l.vector?.let { list ->
+                val vname = "V${token}_$i.json"
+                File(d, vname).writeText(VStroke.listToJson(list).toString())
+                written.add(vname)
+                o.put("vectorFile", vname)
+            }
+            arr.put(o)
         }
         m.layersJson = arr
         m.width = doc.width; m.height = doc.height
         m.bgColor = doc.bgColor
         m.currentIndex = doc.currentIndex
         m.layerCounter = doc.layerCounter
+        m.animJson = doc.anim.toJson()
         m.modified = System.currentTimeMillis()
         writeMeta(ctx, m)
         if (thumb != null) FileOutputStream(thumbFile(ctx, m.id)).use { thumb.compress(Bitmap.CompressFormat.PNG, 90, it) }
         // 예전 레이어 파일 정리
         d.listFiles()?.forEach { f ->
-            if (f.name.startsWith("L") && f.name.endsWith(".png") && f.name !in written) f.delete()
+            val ours = (f.name.startsWith("L") && f.name.endsWith(".png")) || (f.name.startsWith("V") && f.name.endsWith(".json"))
+            if (ours && f.name !in written) f.delete()
         }
     }
 
@@ -140,6 +153,7 @@ object ProjectStore {
         val doc = Doc(m.width, m.height)
         doc.bgColor = m.bgColor
         doc.layerCounter = m.layerCounter
+        doc.anim = AnimSettings.fromJson(m.animJson)
         val d = dir(ctx, m.id)
         val opts = BitmapFactory.Options().apply {
             inMutable = true
@@ -149,11 +163,21 @@ object ProjectStore {
         for (i in 0 until m.layersJson.length()) {
             val o = m.layersJson.getJSONObject(i)
             val f = File(d, o.getString("file"))
+            val adj = o.optJSONObject("adjust")?.let { Adjustment.fromJson(it) }
             var bmp = if (f.exists()) BitmapFactory.decodeFile(f.absolutePath, opts) else null
-            if (bmp == null || bmp.width != m.width || bmp.height != m.height) {
+            if (adj != null) {
+                bmp = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+            } else if (bmp == null || bmp.width != m.width || bmp.height != m.height) {
                 bmp = Bitmap.createBitmap(m.width, m.height, Bitmap.Config.ARGB_8888)
             }
             val l = Layer(bmp!!, o.optString("name", "레이어 ${i + 1}"))
+            l.adjust = adj
+            val vf = o.optString("vectorFile", "")
+            if (vf.isNotEmpty()) {
+                val list = try { VStroke.listFromJson(JSONArray(File(d, vf).readText())) } catch (e: Exception) { mutableListOf() }
+                l.vector = list
+                VectorRenderer.renderAll(l.bitmap, list)
+            }
             l.visible = o.optBoolean("visible", true)
             l.opacity = o.optDouble("opacity", 1.0).toFloat()
             l.blend = o.optString("blend", "NORMAL")

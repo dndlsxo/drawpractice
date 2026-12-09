@@ -172,6 +172,40 @@ step "14. 내보내기"
 tap_text "내보내기"; tap_text "PNG로 갤러리에 저장 (배경 포함)"; sleep 3; shot 23_exported
 adb shell ls /sdcard/Pictures/DrawPractice/ | tee -a "$LOG"
 
+step "14-1. 필터: 톤 커브 (미리보기 후 적용)"
+tap_text "필터"; shot 30_filter_menu
+tap_text "톤 커브"; sleep 2; shot 31_curves
+tap_text "적용"; sleep 2
+
+step "14-2. 필터: 그라데이션 맵 → 조정 레이어로"
+tap_text "필터"; tap_text "그라데이션 맵"; sleep 1
+tap_text "노을"; sleep 2; shot 32_gradient_map
+tap_text "조정 레이어로"; sleep 2
+tap_text "☰ 레이어"; shot 33_adjust_layer_panel
+
+step "14-3. 벡터 레이어 + 벡터 편집"
+tap_text "+ 벡터"; tap_text "☰ 레이어"
+tap_text "✎ 브러시"
+adb shell input stylus swipe $((CX - H / 3)) $((CY - H / 3)) $((CX + H / 3)) $((CY - H / 3)) 500
+tap_text "✒ 벡터 편집"
+adb shell input stylus tap $CX $((CY - H / 3)); sleep 1; shot 34_vector_selected
+adb shell input stylus swipe $CX $((CY - H / 3)) $CX $((CY - H / 4)) 400; sleep 1; shot 35_vector_moved
+tap_text "✎ 브러시"
+
+step "14-4. 애니메이션 모드"
+tap_text "⋮"; tap_text "애니메이션 모드 켜기 (레이어 = 프레임)"; sleep 2; shot 36_anim_mode
+tap_text "+ 프레임"; sleep 1
+adb shell input stylus swipe $((CX - 100)) $((CY + 50)) $((CX + 100)) $((CY + 80)) 300
+sleep 1; shot 37_anim_frame2_onion
+tap_text "▶ 재생"; sleep 2; shot 38_anim_playing
+tap_text "⏸ 멈춤"
+tap_text "⚙ 설정"; shot 39_anim_settings; tap_text "닫기"
+tap_text "⋮"; tap_text "애니메이션 모드 끄기"; sleep 1
+
+step "14-5. 키보드 단축키 설정"
+tap_text "⋮"; tap_text "키보드 단축키 설정"; sleep 1; shot 40_shortcuts
+tap_text "닫기"
+
 step "15. 갤러리로 돌아가기 (자동 저장)"
 tap_text "◀ 갤러리"; sleep 4; shot 24_gallery_saved
 
