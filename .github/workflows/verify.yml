@@ -48,7 +48,7 @@ jobs:
       - name: Print test summary
         if: always()
         run: |
-          for f in $(find app/build/outputs/androidTest-results -name "*.xml"); do
+          find app/build/outputs/androidTest-results -name "*.xml" -print0 | while IFS= read -r -d '' f; do
             grep -o '<testsuite [^>]*>' "$f"
             python3 - "$f" <<'PY'
           import sys, xml.etree.ElementTree as ET
