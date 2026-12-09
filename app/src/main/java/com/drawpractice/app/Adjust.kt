@@ -189,7 +189,7 @@ object Adjust {
                         (-2 * t3 + 3 * t2) * ys[k + 1] + (t3 - t2) * h * m[k + 1]
                 }
             }
-            lut[x] = y.toInt().coerceIn(0, 255)
+            lut[x] = (y + 0.5f).toInt().coerceIn(0, 255)
         }
         return lut
     }
@@ -200,7 +200,7 @@ object Adjust {
         return IntArray(256) {
             var t = ((it - lo).toFloat() / (hi - lo)).coerceIn(0f, 1f)
             t = t.pow(1f / g)
-            (outB + t * (outW - outB)).toInt().coerceIn(0, 255)
+            (outB + t * (outW - outB) + 0.5f).toInt().coerceIn(0, 255)
         }
     }
 
@@ -294,20 +294,28 @@ object Adjust {
         val sAdd = if (fh[1] <= 0.02f) th[1] else 0f
         val vk = if (fh[2] > 0.02f) th[2] / fh[2] else 1f
         val fr = (from shr 16) and 0xFF; val fg = (from shr 8) and 0xFF; val fb = from and 0xFF
+        // 유채색이면 '색조'로 고른다 → 같은 색의 밝은/어두운 명암까지 함께 바뀜
+        val byHue = fh[1] > 0.15f
         return PixelOp { px, n ->
             val hsv = FloatArray(3)
             for (i in 0 until n) {
                 val c = px[i]
                 if ((c ushr 24) == 0) continue
                 val r = (c shr 16) and 0xFF; val g = (c shr 8) and 0xFF; val b = c and 0xFF
-                val dist = max(abs(r - fr), max(abs(g - fg), abs(b - fb))).toFloat()
+                rgbToHsv(r, g, b, hsv)
+                val dist = if (byHue) {
+                    if (hsv[1] < 0.08f || hsv[2] < 0.06f) 999f
+                    else {
+                        var dh0 = abs(hsv[0] - fh[0]); if (dh0 > 180f) dh0 = 360f - dh0
+                        dh0 / 180f * 255f + abs(hsv[1] - fh[1]) * 60f
+                    }
+                } else max(abs(r - fr), max(abs(g - fg), abs(b - fb))).toFloat()
                 val w = when {
                     dist <= tol -> 1f
                     dist >= tol + sft -> 0f
                     else -> 1f - (dist - tol) / sft
                 }
                 if (w <= 0f) continue
-                rgbToHsv(r, g, b, hsv)
                 val nc = hsvToRgb(hsv[0] + dh, (hsv[1] * sk + sAdd).coerceIn(0f, 1f), (hsv[2] * vk).coerceIn(0f, 1f))
                 val mixed = if (w >= 1f) nc else lerpColor(c or 0xFF000000.toInt(), nc or 0xFF000000.toInt(), w)
                 px[i] = (c and 0xFF000000.toInt()) or (mixed and 0xFFFFFF)

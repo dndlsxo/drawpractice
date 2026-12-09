@@ -337,7 +337,7 @@ object FilterUi {
                 swatchRow("새 색", "to")
                 act.seekRow(box, "허용 범위", 100, p.optInt("tolerance", 30), { "$it" }) { p.put("tolerance", it); onChange() }
                 act.seekRow(box, "경계 부드럽게", 100, p.optInt("soft", 30), { "$it" }) { p.put("soft", it); onChange() }
-                box.addView(act.label("명암은 그대로 두고 색만 바꿔요. 스포이드로 집은 색을 '현재 색'으로 넣으면 편해요.", 11f, 0xFF999999.toInt()))
+                box.addView(act.label("같은 색 계열의 밝은·어두운 부분까지 함께, 명암은 그대로 두고 색만 바꿔요. 스포이드로 집은 색을 '현재 색'으로 넣으면 편해요.", 11f, 0xFF999999.toInt()))
             }
             AdjType.HSL -> {
                 act.seekRow(box, "색조", 360, p.optInt("hue", 0) + 180, { "${it - 180}°" }) { p.put("hue", it - 180); onChange() }
