@@ -631,6 +631,7 @@ class DrawActivity : Activity(), CanvasView.Listener {
     override fun onModified() {
         modified = true
         layersPanel.refreshCurrentThumb()
+        if (this::animBar.isInitialized && cv.doc.anim.enabled) animBar.refresh()
     }
 
     // =====================================================================
