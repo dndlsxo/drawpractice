@@ -9,7 +9,7 @@
     <group android:translateX="32.4" android:translateY="32.4" android:scaleX="1.8" android:scaleY="1.8">
         <path android:fillColor="#00000000" android:strokeColor="#FFFFFFFF" android:strokeWidth="1.8"
             android:strokeLineCap="round" android:strokeLineJoin="round"
-            android:pathData="M4 20l4-1L19 8a2.1 2.1 0 00-3-3L5 16z" />
+            android:pathData="M 4 20 l 4 -1 L 19 8 a 2.1 2.1 0 0 0 -3 -3 L 5 16 z" />
         <path android:fillColor="#00000000" android:strokeColor="#FFFFFFFF" android:strokeWidth="1.8"
             android:strokeLineCap="round" android:pathData="M14 7l3 3" />
     </group>

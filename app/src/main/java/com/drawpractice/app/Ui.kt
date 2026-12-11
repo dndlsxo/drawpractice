@@ -41,7 +41,8 @@ const val APP_NAME = "끄적"
 
 // ---------- 디자인 C1: 어두운 바탕 + 유리 도크 + 파란 강조색 ----------
 const val C_BG = 0xFF1C1C1E.toInt()          // 화면 바탕
-const val C_GLASS = 0xE62C2C30.toInt()       // 유리 패널 (흐림 대신 반투명)
+const val C_GLASS = 0xF22C2C30.toInt()       // 유리 패널 (흐림 대신 살짝 비치는 판)
+const val C_GLASS_POP = 0xFA2C2C30.toInt()   // 팝업 메뉴는 거의 불투명 (뒤 그림이 글자를 가리지 않게)
 const val C_GLASS_EDGE = 0x29FFFFFF          // 유리 테두리
 const val C_FILL = 0x3D767680                // 보조 버튼·칸 바탕
 const val C_ROW = 0x14FFFFFF                 // 목록 줄 바탕
@@ -325,7 +326,7 @@ object GlassMenu {
         }
         val scroll = ScrollView(ctx).apply { addView(box); isVerticalScrollBarEnabled = false }
         popup.contentView = scroll
-        popup.setBackgroundDrawable(GlassDrawable(ctx.dp(24).toFloat()))
+        popup.setBackgroundDrawable(GlassDrawable(ctx.dp(24).toFloat(), C_GLASS_POP))
         popup.elevation = ctx.dp(16).toFloat()
         popup.isFocusable = true
         popup.isOutsideTouchable = true
@@ -364,7 +365,7 @@ object GlassGrid {
         }
         box.addView(grid)
         popup.contentView = box
-        popup.setBackgroundDrawable(GlassDrawable(ctx.dp(30).toFloat()))
+        popup.setBackgroundDrawable(GlassDrawable(ctx.dp(30).toFloat(), C_GLASS_POP))
         popup.elevation = ctx.dp(16).toFloat()
         popup.isFocusable = true
         popup.isOutsideTouchable = true

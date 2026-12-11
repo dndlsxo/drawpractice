@@ -420,7 +420,7 @@ class DrawActivity : Activity(), CanvasView.Listener {
             val inGrid = t in gridTools
             gridBtn.setImageDrawable(iconDrawable(if (inGrid) toolIcons.getValue(t) else R.drawable.ic_grid))
             gridBtn.setActive(inGrid)
-            gridBtn.contentDescription = if (inGrid) "도구 (${toolNames[t]})" else "도구"
+            gridBtn.tooltipText = if (inGrid) "도구 (${toolNames[t]})" else "도구"
         }
         if (this::vectorBar.isInitialized) vectorBar.visibility = if (t == Tool.VECTOR_EDIT) View.VISIBLE else View.GONE
         syncSliders()

@@ -321,7 +321,7 @@ class MainActivity : Activity() {
                 val c = LinearLayout(this@MainActivity)
                 c.orientation = LinearLayout.VERTICAL
                 val iv = ImageView(this@MainActivity)
-                iv.scaleType = ImageView.ScaleType.CENTER_CROP
+                iv.scaleType = ImageView.ScaleType.FIT_CENTER
                 iv.background = roundBg(0xFF2C2C30.toInt(), dp(18).toFloat())
                 iv.outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
                 iv.clipToOutline = true
