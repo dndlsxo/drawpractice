@@ -29,7 +29,8 @@ import kotlin.math.min
 import kotlin.math.sin
 import kotlin.math.sqrt
 
-enum class Tool { BRUSH, ERASER, FILL, LASSO_FILL, LASSO_ERASE, SHAPE, PICKER, VECTOR_EDIT }
+enum class Tool { BRUSH, ERASER, FILL, LASSO_FILL, LASSO_ERASE, SHAPE, PICKER, VECTOR_EDIT, SELECT, TEXT }
+enum class SelectShape(val label: String) { RECT("사각형"), LASSO("올가미") }
 enum class Symmetry(val label: String) { NONE("없음"), MIRROR_X("좌우 대칭"), MIRROR_Y("상하 대칭"), QUAD("4방향 대칭"), RADIAL("방사 대칭") }
 enum class ShapeType(val label: String) { LINE("직선"), RECT("사각형"), ELLIPSE("타원") }
 
@@ -44,6 +45,9 @@ class CanvasView(context: Context) : View(context) {
         fun onMessage(text: String) {}
         fun onVectorSelection(count: Int) {}
         fun onPlaybackChanged(playing: Boolean) {}
+        fun onSelectionChanged(has: Boolean) {}
+        fun onTransformChanged(active: Boolean) {}
+        fun onTextRequest(x: Float, y: Float) {}
     }
 
     var listener: Listener? = null
@@ -113,7 +117,7 @@ class CanvasView(context: Context) : View(context) {
     private var fitted = false
 
     // ---------- 입력 ----------
-    private enum class Mode { NONE, DRAW, PAN, GESTURE, GESTURE_END, PATH, PICK, VEDIT }
+    private enum class Mode { NONE, DRAW, PAN, GESTURE, GESTURE_END, PATH, PICK, VEDIT, TF }
     private var mode = Mode.NONE
     private var drawPointerId = -1
     private var strokeIsEraser = false
@@ -276,16 +280,46 @@ class CanvasView(context: Context) : View(context) {
             c.restore()
             return
         }
+        composeItems(c, target, doc.layers.filter { it.parent == null }, x0, y0, ta, tb, ts, 0)
+        c.restore()
+        if (target.width > T + 2 * AP) pool.clear()
+    }
+
+    /** 폴더 합성용 임시 비트맵 (크기·깊이별로 재사용) */
+    private val pool = HashMap<String, Bitmap>()
+    private fun poolBitmap(k: Int, w: Int, h: Int): Bitmap {
+        val key = "$k:$w:$h"
+        val b = pool.getOrPut(key) { Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888) }
+        b.eraseColor(0)
+        return b
+    }
+
+    /**
+     * 같은 단계의 레이어들(아래→위)을 c(=target)에 합성한다. c는 이미 (-x0,-y0) 이동돼 있다.
+     * 폴더는 안의 레이어를 따로 합성한 뒤 폴더의 불투명도·합성 모드로 얹는다.
+     */
+    private fun composeItems(c: Canvas, target: Bitmap, items: List<Layer>, x0: Int, y0: Int,
+                             ta: Bitmap, tb: Bitmap, ts: Bitmap, depth: Int) {
+        val fx = x0.toFloat(); val fy = y0.toFloat()
         val cA = Canvas(ta); val cB = Canvas(tb)
-        val layers = doc.layers
         var li = 0
-        while (li < layers.size) {
-            val base = layers[li]
+        while (li < items.size) {
+            val base = items[li]
             var end = li + 1
-            while (end < layers.size && layers[end].clipping) end++
+            while (end < items.size && items[end].clipping && !items[end].isFolder) end++
             if (base.visible && base.opacity > 0f) {
                 val adj = adjustFor(base)
-                if (adj != null) {
+                if (base.isFolder) {
+                    val w = target.width; val h = target.height
+                    val fb = poolBitmap(depth * 3 + 10, w, h)
+                    val fa = poolBitmap(depth * 3 + 11, w, h)
+                    val fbb = poolBitmap(depth * 3 + 12, w, h)
+                    val fc = Canvas(fb)
+                    fc.save(); fc.translate(-fx, -fy)
+                    composeItems(fc, fb, childrenOf(base), x0, y0, fa, fbb, ts, depth + 1)
+                    fc.restore()
+                    c.drawBitmap(fb, fx, fy, paintFor(layerPaint, base))
+                } else if (adj != null) {
                     // 조정 레이어: 지금까지 합성된 아래 그림 전체에 보정 적용
                     Adjust.applyToBitmap(target, adj.op(), base.opacity)
                 } else if (end == li + 1) {
@@ -295,7 +329,7 @@ class CanvasView(context: Context) : View(context) {
                     cA.save(); cA.translate(-fx, -fy)
                     renderLayer(cA, base, null, x0, y0, ts)
                     for (j in li + 1 until end) {
-                        val clip = layers[j]
+                        val clip = items[j]
                         if (!clip.visible || clip.opacity <= 0f) continue
                         val cadj = adjustFor(clip)
                         if (cadj != null) {
@@ -316,7 +350,6 @@ class CanvasView(context: Context) : View(context) {
             }
             li = end
         }
-        c.restore()
     }
 
     /** 미리보기 중인 조정값이 있으면 그것을, 아니면 레이어의 조정값 */
@@ -345,11 +378,11 @@ class CanvasView(context: Context) : View(context) {
             }
         }
         val cur = frames.getOrNull(idx) ?: return
-        if (cur.visible && !cur.isAdjust) renderLayer(c, cur, paintFor(layerPaint, cur), x0, y0, ts)
+        if (cur.visible && !cur.isAdjust && !cur.isFolder) renderLayer(c, cur, paintFor(layerPaint, cur), x0, y0, ts)
     }
 
     private fun drawOnion(c: Canvas, l: Layer, tint: Int, alpha: Float) {
-        if (!l.visible || l.isAdjust) return
+        if (!l.visible || l.isAdjust || l.isFolder) return
         onionPaint.colorFilter = android.graphics.PorterDuffColorFilter(tint, PorterDuff.Mode.SRC_IN)
         onionPaint.alpha = (alpha * 255).toInt().coerceIn(0, 255)
         c.drawBitmap(l.bitmap, 0f, 0f, onionPaint)
@@ -367,13 +400,22 @@ class CanvasView(context: Context) : View(context) {
 
     private fun bitmapOf(l: Layer): Bitmap = if (previewLayer === l) previewBitmap ?: l.bitmap else l.bitmap
 
+    private val tfPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+
     private fun renderLayer(c: Canvas, l: Layer, paint: Paint?, x0: Int, y0: Int, ts: Bitmap) {
-        if (stroking && l === doc.current) {
+        val tf = transforming && l === tfLayer
+        if ((stroking && l === doc.current) || tf) {
             ts.eraseColor(0)
             val cs = Canvas(ts)
             cs.translate(-x0.toFloat(), -y0.toFloat())
             cs.drawBitmap(bitmapOf(l), 0f, 0f, null)
-            cs.drawBitmap(strokeBmp, 0f, 0f, strokePaintFor(l))
+            if (tf) tfFloat?.let { cs.drawBitmap(it, tfMatrix, tfPaint) }
+            else {
+                val sel = selection
+                if (sel != null && !smudging) { cs.save(); cs.clipPath(sel) }
+                cs.drawBitmap(strokeBmp, 0f, 0f, strokePaintFor(l))
+                if (sel != null && !smudging) cs.restore()
+            }
             c.drawBitmap(ts, x0.toFloat(), y0.toFloat(), paint)
         } else {
             c.drawBitmap(bitmapOf(l), 0f, 0f, paint)
@@ -508,9 +550,12 @@ class CanvasView(context: Context) : View(context) {
             overlayPaint.strokeWidth = 2f / sc
             overlayPaint.color = if (tool == Tool.LASSO_ERASE) 0xFFFF5555.toInt() else 0xFF3399FF.toInt()
             overlayPaint.pathEffect = DashPathEffect(floatArrayOf(8f / sc, 6f / sc), 0f)
-            canvas.drawPath(if (tool == Tool.SHAPE) shapePath() else lassoPath, overlayPaint)
+            val rectSel = tool == Tool.SELECT && selectShape == SelectShape.RECT
+            canvas.drawPath(if (tool == Tool.SHAPE || rectSel) shapePath(rectSel) else lassoPath, overlayPaint)
             overlayPaint.pathEffect = null
         }
+        drawSelection(canvas, sc)
+        if (transforming) drawTransformHandles(canvas, sc)
 
         // 브러시 크기 커서 (펜이 화면 위에 떠 있을 때)
         if (!hoverX.isNaN() && (tool == Tool.BRUSH || tool == Tool.ERASER)) {
@@ -568,7 +613,7 @@ class CanvasView(context: Context) : View(context) {
                 tapDownX[0] = e.x; tapDownY[0] = e.y
                 val pen = isPen(e, 0)
                 if (inputLocked) { mode = Mode.GESTURE_END; return true }
-                if (pen || !stylusOnly) {
+                if (pen || !stylusOnly || (transforming && tfHitTest(e.x, e.y) != 0)) {
                     startPointerAction(e, 0, pen)
                 } else {
                     mode = Mode.PAN
@@ -580,7 +625,7 @@ class CanvasView(context: Context) : View(context) {
                 val cnt = e.pointerCount
                 tapMaxPointers = max(tapMaxPointers, cnt)
                 if (idx < 5) { tapDownX[idx] = e.getX(idx); tapDownY[idx] = e.getY(idx) }
-                val drawingWithPen = (mode == Mode.DRAW || mode == Mode.PATH || mode == Mode.PICK || mode == Mode.VEDIT) &&
+                val drawingWithPen = (mode == Mode.DRAW || mode == Mode.PATH || mode == Mode.PICK || mode == Mode.VEDIT || mode == Mode.TF) &&
                     drawPointerId >= 0 && e.findPointerIndex(drawPointerId) >= 0 &&
                     isPen(e, e.findPointerIndex(drawPointerId))
                 if (drawingWithPen) {
@@ -598,7 +643,7 @@ class CanvasView(context: Context) : View(context) {
                     }
                 }
                 when (mode) {
-                    Mode.DRAW, Mode.PATH, Mode.PICK, Mode.VEDIT -> {
+                    Mode.DRAW, Mode.PATH, Mode.PICK, Mode.VEDIT, Mode.TF -> {
                         val idx = e.findPointerIndex(drawPointerId)
                         if (idx >= 0) moveDraw(e, idx)
                     }
@@ -614,7 +659,7 @@ class CanvasView(context: Context) : View(context) {
             }
             MotionEvent.ACTION_POINTER_UP -> {
                 val pid = e.getPointerId(e.actionIndex)
-                if ((mode == Mode.DRAW || mode == Mode.PATH || mode == Mode.PICK || mode == Mode.VEDIT) && pid == drawPointerId) {
+                if ((mode == Mode.DRAW || mode == Mode.PATH || mode == Mode.PICK || mode == Mode.VEDIT || mode == Mode.TF) && pid == drawPointerId) {
                     finishPointerAction(e, e.actionIndex)
                     mode = Mode.GESTURE_END
                 } else if (mode == Mode.GESTURE) {
@@ -623,11 +668,11 @@ class CanvasView(context: Context) : View(context) {
             }
             MotionEvent.ACTION_UP -> {
                 when (mode) {
-                    Mode.DRAW, Mode.PATH, Mode.PICK, Mode.VEDIT -> finishPointerAction(e, 0)
+                    Mode.DRAW, Mode.PATH, Mode.PICK, Mode.VEDIT, Mode.TF -> finishPointerAction(e, 0)
                     else -> {}
                 }
                 val quick = SystemClock.uptimeMillis() - tapStartTime < 350
-                if (quick && !tapMoved && mode != Mode.DRAW && mode != Mode.VEDIT && mode != Mode.PICK && mode != Mode.PATH) {
+                if (quick && !tapMoved && mode != Mode.DRAW && mode != Mode.VEDIT && mode != Mode.PICK && mode != Mode.PATH && mode != Mode.TF) {
                     if (tapMaxPointers == 2) undo()
                     else if (tapMaxPointers == 3) redo()
                 }
@@ -653,6 +698,30 @@ class CanvasView(context: Context) : View(context) {
         val eraserTip = e.getToolType(idx) == MotionEvent.TOOL_TYPE_ERASER
         val cur = doc.current
         if (playing) { mode = Mode.GESTURE_END; return }
+        if (transforming) {
+            val hit = tfHitTest(e.getX(idx), e.getY(idx))
+            if (hit == 0) { mode = Mode.GESTURE_END; return }
+            tfDown(hit, x, y)
+            mode = Mode.TF
+            return
+        }
+        if (tool == Tool.SELECT) {
+            lassoPath.reset(); lassoPath.moveTo(x, y)
+            pathStartX = x; pathStartY = y; pathEndX = x; pathEndY = y
+            mode = Mode.PATH; invalidate(); return
+        }
+        if (tool == Tool.TEXT) {
+            pathStartX = x; pathStartY = y
+            mode = Mode.PICK; return
+        }
+        if (cur.isFolder && tool != Tool.PICKER) {
+            listener?.onMessage("폴더에는 그릴 수 없어요. 폴더 안의 레이어를 고르세요")
+            mode = Mode.GESTURE_END; return
+        }
+        if (cur.isText && tool != Tool.PICKER && tool != Tool.VECTOR_EDIT) {
+            listener?.onMessage("텍스트 레이어에는 그릴 수 없어요 (레이어 창 → 래스터화 후 가능)")
+            mode = Mode.GESTURE_END; return
+        }
         if (tool == Tool.VECTOR_EDIT && !eraserTip && !sideButton) {
             mode = Mode.VEDIT
             vectorDown(x, y)
@@ -711,6 +780,9 @@ class CanvasView(context: Context) : View(context) {
             Mode.VEDIT -> {
                 val p = toDoc(e.getX(idx), e.getY(idx)); vectorDrag(p[0], p[1])
             }
+            Mode.TF -> {
+                val p = toDoc(e.getX(idx), e.getY(idx)); tfDrag(p[0], p[1])
+            }
             Mode.PATH -> {
                 for (h in 0 until e.historySize) {
                     val p = toDoc(e.getHistoricalX(idx, h), e.getHistoricalY(idx, h))
@@ -736,8 +808,10 @@ class CanvasView(context: Context) : View(context) {
             }
             Mode.PICK -> {
                 if (tool == Tool.FILL && !tapMoved) floodFill(pathStartX.toInt(), pathStartY.toInt())
+                if (tool == Tool.TEXT && !tapMoved) listener?.onTextRequest(pathStartX, pathStartY)
             }
             Mode.VEDIT -> vectorUp()
+            Mode.TF -> tfUp()
             Mode.PATH -> {
                 val p = toDoc(e.getX(idx), e.getY(idx))
                 pathEndX = p[0]; pathEndY = p[1]
@@ -996,6 +1070,7 @@ class CanvasView(context: Context) : View(context) {
             val c = Canvas(layer.bitmap)
             c.save()
             c.clipRect(r)
+            selection?.let { c.clipPath(it) }
             c.drawBitmap(strokeBmp, 0f, 0f, strokePaintFor(layer))
             c.restore()
             val after = Bitmap.createBitmap(layer.bitmap, r.left, r.top, r.width(), r.height())
@@ -1052,6 +1127,11 @@ class CanvasView(context: Context) : View(context) {
     private fun applyPathTool() {
         val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = this@CanvasView.color }
         when (tool) {
+            Tool.SELECT -> {
+                val path = if (selectShape == SelectShape.RECT) shapePath(true) else Path(lassoPath).apply { close() }
+                val b = RectF(); path.computeBounds(b, true)
+                setSelection(if (b.width() < 3 || b.height() < 3) null else path)
+            }
             Tool.LASSO_FILL, Tool.LASSO_ERASE -> {
                 lassoPath.close()
                 val b = RectF(); lassoPath.computeBounds(b, true)
@@ -1098,10 +1178,11 @@ class CanvasView(context: Context) : View(context) {
         invalidate()
     }
 
-    private fun shapePath(): Path {
+    private fun shapePath(forceRect: Boolean = false): Path {
         val p = Path()
         val l = min(pathStartX, pathEndX); val t = min(pathStartY, pathEndY)
         val r = max(pathStartX, pathEndX); val b = max(pathStartY, pathEndY)
+        if (forceRect) { p.addRect(l, t, r, b, Path.Direction.CW); return p }
         when (shapeType) {
             ShapeType.LINE -> { p.moveTo(pathStartX, pathStartY); p.lineTo(pathEndX, pathEndY) }
             ShapeType.RECT -> p.addRect(l, t, r, b, Path.Direction.CW)
@@ -1182,13 +1263,14 @@ class CanvasView(context: Context) : View(context) {
 
     fun undo() {
         if (stroking) return
+        if (transforming) { cancelTransform(); return }
         val e = history.popUndo() ?: return
         applyEdit(e, true)
         afterEdit()
     }
 
     fun redo() {
-        if (stroking) return
+        if (stroking || transforming) return
         val e = history.popRedo() ?: return
         applyEdit(e, false)
         afterEdit()
@@ -1214,6 +1296,8 @@ class CanvasView(context: Context) : View(context) {
             is PropsEdit -> e.layer.apply(if (undo) e.before else e.after)
             is BgEdit -> doc.bgColor = if (undo) e.before else e.after
             is AdjEdit -> e.layer.adjust = (if (undo) e.before else e.after)?.copy()
+            is TextSpecEdit -> e.layer.text = if (undo) e.before else e.after
+            is StructureEdit -> applyStructure(if (undo) e.before else e.after)
             is VectorEdit -> {
                 val list = if (undo) e.before else e.after
                 e.layer.vector = list?.toMutableList()
@@ -1259,6 +1343,21 @@ class CanvasView(context: Context) : View(context) {
 
     fun duplicateLayer() {
         val src = doc.current
+        if (src.isFolder) {
+            val before = snapshot()
+            val kids = childrenOf(src)
+            val nf = Layer(Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888), src.name + " 복사")
+            nf.isFolder = true; nf.apply(src.props().copy(name = src.name + " 복사"))
+            val copies = kids.map { k ->
+                Layer(k.bitmap.copy(Bitmap.Config.ARGB_8888, true), k.name).also {
+                    it.apply(k.props()); it.adjust = k.adjust?.copy(); it.vector = k.vector?.toMutableList(); it.text = k.text; it.parent = nf
+                }
+            }
+            val at = doc.layers.indexOf(src) + 1
+            doc.layers.addAll(at, copies + nf)
+            commitStructure(before, nf)
+            return
+        }
         val l = Layer(src.bitmap.copy(Bitmap.Config.ARGB_8888, true), src.name + " 복사")
         l.apply(src.props().copy(name = src.name + " 복사"))
         l.adjust = src.adjust?.copy()
@@ -1271,12 +1370,23 @@ class CanvasView(context: Context) : View(context) {
     fun deleteLayer() {
         if (doc.layers.size <= 1) { clearLayer(); return }
         val l = doc.current
+        if (l.isFolder) {
+            val before = snapshot()
+            val gone = block(l).toSet()
+            if (gone.size >= doc.layers.size) { listener?.onMessage("레이어가 하나는 남아야 해요"); return }
+            val idx = doc.layers.indexOf(l)
+            doc.layers.removeAll(gone)
+            commitStructure(before, doc.layers[(idx - gone.size).coerceIn(0, doc.layers.size - 1)])
+            return
+        }
         val idx = doc.currentIndex
         removeLayerRaw(l)
         pushAndRefresh(RemoveLayerEdit(l, idx))
     }
 
     fun moveLayer(up: Boolean) {
+        val cur = doc.current
+        if (cur.isFolder || cur.parent != null || doc.layers.any { it.isFolder }) { moveBlock(up); return }
         val from = doc.currentIndex
         val to = if (up) from + 1 else from - 1
         if (to !in doc.layers.indices) return
@@ -1284,12 +1394,46 @@ class CanvasView(context: Context) : View(context) {
         pushAndRefresh(MoveLayerEdit(from, to))
     }
 
+    /** 폴더가 있을 때의 순서 바꾸기: 폴더는 통째로, 폴더 안 레이어는 폴더 안에서만 움직임 */
+    private fun moveBlock(up: Boolean) {
+        val cur = doc.current
+        val before = snapshot()
+        val list = doc.layers
+        if (cur.parent != null) {
+            val i = list.indexOf(cur)
+            val j = if (up) i + 1 else i - 1
+            val other = list.getOrNull(j) ?: return
+            if (other.parent !== cur.parent) return
+            list[i] = other; list[j] = cur
+            commitStructure(before, cur); return
+        }
+        val mine = block(cur)
+        val lo = list.indexOf(mine.first()); val hi = list.indexOf(mine.last())
+        val neighbor = if (up) list.getOrNull(hi + 1) else list.getOrNull(lo - 1) ?: return
+        neighbor ?: return
+        val nb = block(neighbor.parent ?: neighbor)
+        val all = ArrayList(list)
+        all.removeAll((mine + nb).toSet())
+        val insertAt = if (up) all.size.coerceAtMost(lo) else (list.indexOf(nb.first())).coerceAtMost(all.size)
+        val seq = if (up) nb + mine else mine + nb
+        all.addAll(insertAt.coerceIn(0, all.size), seq)
+        list.clear(); list.addAll(all)
+        commitStructure(before, cur)
+    }
+
     fun mergeDown() {
         val idx = doc.currentIndex
         if (idx <= 0) return
+        if (doc.current.parent !== doc.layers[idx - 1].parent && !doc.layers[idx - 1].isFolder) {
+            listener?.onMessage("폴더 안과 밖의 레이어는 합칠 수 없어요"); return
+        }
         val top = doc.current
         val below = doc.layers[idx - 1]
-        if (below.isAdjust || below.isVector) {
+        if (below.isAdjust || below.isVector || below.isText || below.isFolder || top.isFolder) {
+            if (below.isText || below.isFolder || top.isFolder) {
+                listener?.onMessage(if (below.isText) "아래 레이어가 텍스트 레이어라 합칠 수 없어요 (먼저 래스터화하세요)" else "폴더는 '폴더 합치기'를 쓰세요")
+                return
+            }
             listener?.onMessage("아래 레이어가 ${if (below.isAdjust) "조정" else "벡터"} 레이어라 합칠 수 없어요" +
                 if (below.isVector) " (먼저 래스터화하세요)" else "")
             return
@@ -1398,6 +1542,12 @@ class CanvasView(context: Context) : View(context) {
     /** 벡터 레이어를 일반(래스터) 레이어로 바꿈 */
     fun rasterizeCurrent() {
         val l = doc.current
+        val spec = l.text
+        if (spec != null) {
+            l.text = null
+            pushAndRefresh(TextSpecEdit(l, spec, null))
+            return
+        }
         val vec = l.vector ?: return
         l.vector = null
         pushAndRefresh(VectorEdit(l, vec.toList(), null))
@@ -1600,8 +1750,12 @@ class CanvasView(context: Context) : View(context) {
     /** 필터 미리보기 시작. 그릴 수 있는 레이어가 아니면 null */
     fun beginFilterPreview(): Layer? {
         val l = doc.current
-        if (l.isAdjust || l.isVector) {
-            listener?.onMessage(if (l.isAdjust) "조정 레이어에는 필터를 쓸 수 없어요" else "벡터 레이어는 먼저 래스터화해야 필터를 쓸 수 있어요")
+        if (!l.isPaintable) {
+            listener?.onMessage(when {
+                l.isAdjust -> "조정 레이어에는 필터를 쓸 수 없어요"
+                l.isFolder -> "폴더에는 필터를 쓸 수 없어요. 안의 레이어를 고르세요"
+                else -> "벡터·텍스트 레이어는 먼저 래스터화해야 필터를 쓸 수 있어요"
+            })
             return null
         }
         previewLayer = l
@@ -1681,6 +1835,509 @@ class CanvasView(context: Context) : View(context) {
         playFrames = emptyList()
         listener?.onPlaybackChanged(false)
         invalidate()
+    }
+
+    // =====================================================================
+    // 선택 영역
+    // =====================================================================
+
+    var selectShape = SelectShape.RECT
+    /** 선택 영역 (캔버스 좌표). 있으면 그리기·채우기가 이 안에만 됨 */
+    var selection: Path? = null
+        private set
+    val hasSelection get() = selection != null
+
+    fun setSelection(p: Path?) {
+        selection = p
+        listener?.onSelectionChanged(p != null)
+        invalidate()
+    }
+
+    fun selectAll() = setSelection(Path().apply { addRect(0f, 0f, doc.width.toFloat(), doc.height.toFloat(), Path.Direction.CW) })
+
+    fun invertSelection() {
+        val full = Path().apply { addRect(0f, 0f, doc.width.toFloat(), doc.height.toFloat(), Path.Direction.CW) }
+        val cur = selection
+        if (cur == null) { setSelection(full); return }
+        full.op(cur, Path.Op.DIFFERENCE)
+        setSelection(full)
+    }
+
+    private fun selectionRect(): Rect? {
+        val sel = selection ?: return null
+        val b = RectF(); sel.computeBounds(b, true)
+        val r = Rect(); b.roundOut(r)
+        return if (r.intersect(0, 0, doc.width, doc.height)) r else null
+    }
+
+    private val antsPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+
+    private fun drawSelection(canvas: Canvas, sc: Float) {
+        val sel = selection ?: return
+        antsPaint.strokeWidth = 1.5f / sc
+        antsPaint.pathEffect = null
+        antsPaint.color = 0xFFFFFFFF.toInt()
+        canvas.drawPath(sel, antsPaint)
+        antsPaint.color = 0xFF000000.toInt()
+        antsPaint.pathEffect = DashPathEffect(floatArrayOf(6f / sc, 6f / sc), 0f)
+        canvas.drawPath(sel, antsPaint)
+        antsPaint.pathEffect = null
+    }
+
+    private fun requirePaintable(action: String): Layer? {
+        val l = doc.current
+        if (!l.isPaintable) {
+            listener?.onMessage("$action: 일반 레이어를 고르세요 (조정·벡터·텍스트·폴더는 안 돼요)")
+            return null
+        }
+        return l
+    }
+
+    /** 선택 영역 안을 지움 */
+    fun clearInSelection() {
+        val l = requirePaintable("지우기") ?: return
+        val sel = selection ?: return
+        val r = selectionRect() ?: return
+        val before = Bitmap.createBitmap(l.bitmap, r.left, r.top, r.width(), r.height())
+        val c = Canvas(l.bitmap); c.save(); c.clipPath(sel); c.drawColor(0, PorterDuff.Mode.CLEAR); c.restore()
+        val after = Bitmap.createBitmap(l.bitmap, r.left, r.top, r.width(), r.height())
+        pushAndRefresh(PixelEdit(l, Rect(r), before, after))
+    }
+
+    /** 선택 영역을 현재 색으로 채움 */
+    fun fillSelection() {
+        requirePaintable("채우기") ?: return
+        val sel = selection ?: return
+        val b = RectF(); sel.computeBounds(b, true)
+        strokeCanvas.drawPath(sel, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = this@CanvasView.color })
+        commitMask(b, false, brushOpacity)
+    }
+
+    /** 선택 영역(없으면 레이어 전체)을 새 레이어로 복사. cut이면 원래 자리는 지움 */
+    fun copySelectionToNewLayer(cut: Boolean) {
+        val src = requirePaintable(if (cut) "잘라내기" else "복사") ?: return
+        val sel = selection
+        val nl = Layer.blank(doc.width, doc.height, src.name + if (cut) " (잘라냄)" else " (복사)")
+        val c = Canvas(nl.bitmap)
+        if (sel != null) c.clipPath(sel)
+        c.drawBitmap(src.bitmap, 0f, 0f, null)
+        nl.parent = src.parent
+        val edits = ArrayList<Edit>()
+        if (cut) {
+            val full = Rect(0, 0, doc.width, doc.height)
+            val before = src.bitmap.copy(Bitmap.Config.ARGB_8888, false)
+            val cc = Canvas(src.bitmap); cc.save(); if (sel != null) cc.clipPath(sel); cc.drawColor(0, PorterDuff.Mode.CLEAR); cc.restore()
+            edits.add(PixelEdit(src, full, before, src.bitmap.copy(Bitmap.Config.ARGB_8888, false)))
+        }
+        val idx = doc.currentIndex + 1
+        insertLayerRaw(idx, nl)
+        edits.add(AddLayerEdit(nl, idx))
+        pushAndRefresh(if (edits.size == 1) edits[0] else CompoundEdit(edits))
+    }
+
+    // =====================================================================
+    // 변형 (이동·크기·회전·뒤집기)
+    // =====================================================================
+
+    var transforming = false
+        private set
+    private var tfLayer: Layer? = null
+    private var tfBefore: Bitmap? = null
+    private var tfFloat: Bitmap? = null
+    private val tfMatrix = Matrix()
+    private val tfInit = Matrix()
+    private val tfStart = Matrix()
+    private var tfText: TextSpec? = null
+    private var tfHandle = 0
+    private var tfStartX = 0f
+    private var tfStartY = 0f
+
+    /** 레이어에서 투명하지 않은 부분의 범위 */
+    private fun contentBounds(b: Bitmap): Rect? {
+        val w = b.width; val h = b.height
+        val row = IntArray(w)
+        var l = w; var t = h; var r = -1; var bt = -1
+        for (y in 0 until h) {
+            b.getPixels(row, 0, w, 0, y, w, 1)
+            var any = false
+            for (x in 0 until w) if ((row[x] ushr 24) != 0) { any = true; if (x < l) l = x; if (x > r) r = x }
+            if (any) { if (y < t) t = y; bt = y }
+        }
+        return if (r < 0) null else Rect(l, t, r + 1, bt + 1)
+    }
+
+    /** 선택 영역(없으면 레이어의 그림 전체)을 떼어내서 변형 시작 */
+    fun beginTransform(): Boolean {
+        if (transforming || stroking) return false
+        val l = doc.current
+        if (l.isAdjust || l.isFolder) { listener?.onMessage("이 레이어는 변형할 수 없어요"); return false }
+        if (l.isVector) { listener?.onMessage("벡터 레이어는 벡터 편집 도구로 선을 옮기거나 크기를 바꿔요"); return false }
+        val spec = l.text
+        if (spec != null && selection == null) {
+            val (bmp, m) = TextRender.floating(spec)
+            tfFloat = bmp; tfMatrix.set(m); tfText = spec
+            tfBefore = l.bitmap.copy(Bitmap.Config.ARGB_8888, false)
+            l.bitmap.eraseColor(0)
+        } else {
+            if (spec != null) { listener?.onMessage("텍스트 레이어는 선택 영역 없이 통째로 변형해요"); return false }
+            val sel = selection
+            val r = (if (sel != null) selectionRect() else contentBounds(l.bitmap))
+            if (r == null || r.isEmpty) { listener?.onMessage(if (sel != null) "선택 영역이 캔버스 밖이에요" else "레이어가 비어 있어요"); return false }
+            val f = Bitmap.createBitmap(r.width(), r.height(), Bitmap.Config.ARGB_8888)
+            val c = Canvas(f)
+            c.translate(-r.left.toFloat(), -r.top.toFloat())
+            if (sel != null) c.clipPath(sel)
+            c.drawBitmap(l.bitmap, 0f, 0f, null)
+            tfBefore = l.bitmap.copy(Bitmap.Config.ARGB_8888, false)
+            val lc = Canvas(l.bitmap); lc.save()
+            if (sel != null) lc.clipPath(sel) else lc.clipRect(r)
+            lc.drawColor(0, PorterDuff.Mode.CLEAR); lc.restore()
+            tfFloat = f
+            tfMatrix.setTranslate(r.left.toFloat(), r.top.toFloat())
+            tfText = null
+        }
+        tfInit.set(tfMatrix)
+        tfLayer = l
+        transforming = true
+        recompositeAll()
+        listener?.onTransformChanged(true)
+        return true
+    }
+
+    private fun tfCorners(m: Matrix): FloatArray {
+        val f = tfFloat ?: return FloatArray(8)
+        val w = f.width.toFloat(); val h = f.height.toFloat()
+        val p = floatArrayOf(0f, 0f, w, 0f, w, h, 0f, h)
+        m.mapPoints(p)
+        return p
+    }
+
+    /** 화면 좌표 → 손잡이 번호. 1~4 모서리, 5~8 변 가운데, 9 회전, 10 안쪽(이동), 0 없음 */
+    private fun tfHitTest(sxp: Float, syp: Float): Int {
+        val f = tfFloat ?: return 0
+        val w = f.width.toFloat(); val h = f.height.toFloat()
+        val local = floatArrayOf(0f, 0f, w, 0f, w, h, 0f, h, w / 2, 0f, w, h / 2, w / 2, h, 0f, h / 2)
+        val m = Matrix(tfMatrix); m.postConcat(viewMatrix)
+        m.mapPoints(local)
+        val rad = context.resources.displayMetrics.density * 26f
+        val rot = rotHandleScreen()
+        if (hypot(sxp - rot[0], syp - rot[1]) < rad) return 9
+        for (i in 0 until 8) if (hypot(sxp - local[i * 2], syp - local[i * 2 + 1]) < rad) return i + 1
+        val inv = Matrix(); if (!m.invert(inv)) return 0
+        val q = floatArrayOf(sxp, syp); inv.mapPoints(q)
+        return if (q[0] in 0f..w && q[1] in 0f..h) 10 else 0
+    }
+
+    private fun rotHandleScreen(): FloatArray {
+        val f = tfFloat ?: return floatArrayOf(-1e6f, -1e6f)
+        val w = f.width.toFloat(); val h = f.height.toFloat()
+        val m = Matrix(tfMatrix); m.postConcat(viewMatrix)
+        val p = floatArrayOf(w / 2, 0f, w / 2, h / 2)
+        m.mapPoints(p)
+        val dx = p[0] - p[2]; val dy = p[1] - p[3]
+        val len = max(1f, hypot(dx, dy))
+        val off = context.resources.displayMetrics.density * 40f
+        return floatArrayOf(p[0] + dx / len * off, p[1] + dy / len * off)
+    }
+
+    private fun tfDown(hit: Int, x: Float, y: Float) {
+        tfHandle = hit
+        tfStart.set(tfMatrix)
+        tfStartX = x; tfStartY = y
+    }
+
+    private fun tfDrag(x: Float, y: Float) {
+        val f = tfFloat ?: return
+        val w = f.width.toFloat(); val h = f.height.toFloat()
+        val oldB = tfBounds()
+        val m = Matrix(tfStart)
+        when (tfHandle) {
+            10 -> m.postTranslate(x - tfStartX, y - tfStartY)
+            9 -> {
+                val c = floatArrayOf(w / 2, h / 2); tfStart.mapPoints(c)
+                val a0 = atan2(tfStartY - c[1], tfStartX - c[0]); val a1 = atan2(y - c[1], x - c[0])
+                var deg = Math.toDegrees((a1 - a0).toDouble()).toFloat()
+                // 현재 기울기 기준으로 15도 단위 근처면 맞춤
+                val v = FloatArray(9); tfStart.getValues(v)
+                val cur = Math.toDegrees(atan2(v[Matrix.MSKEW_Y], v[Matrix.MSCALE_X]).toDouble()).toFloat()
+                val total = cur + deg
+                val snap = Math.round(total / 15f) * 15f
+                if (abs(total - snap) < 3f) deg += snap - total
+                m.postRotate(deg, c[0], c[1])
+            }
+            in 1..8 -> {
+                val inv = Matrix(); tfStart.invert(inv)
+                val cur = floatArrayOf(x, y); inv.mapPoints(cur)
+                val hx = floatArrayOf(0f, w, w, 0f, w / 2, w, w / 2, 0f)[tfHandle - 1]
+                val hy = floatArrayOf(0f, 0f, h, h, 0f, h / 2, h, h / 2)[tfHandle - 1]
+                val ax = if (tfHandle in 5..8) (if (tfHandle == 6) 0f else if (tfHandle == 8) w else w / 2) else w - hx
+                val ay = if (tfHandle in 5..8) (if (tfHandle == 7) 0f else if (tfHandle == 5) h else h / 2) else h - hy
+                if (tfHandle <= 4) {
+                    val d0 = hypot(hx - ax, hy - ay); val d1 = hypot(cur[0] - ax, cur[1] - ay)
+                    val sc = (d1 / max(1e-3f, d0)).coerceIn(0.02f, 50f)
+                    m.preScale(sc, sc, ax, ay)
+                } else if (tfHandle == 5 || tfHandle == 7) {
+                    val sy = (cur[1] - ay) / (if (abs(hy - ay) < 1e-3f) 1f else hy - ay)
+                    m.preScale(1f, if (abs(sy) < 0.02f) 0.02f else sy, ax, ay)
+                } else {
+                    val sx = (cur[0] - ax) / (if (abs(hx - ax) < 1e-3f) 1f else hx - ax)
+                    m.preScale(if (abs(sx) < 0.02f) 0.02f else sx, 1f, ax, ay)
+                }
+            }
+        }
+        tfMatrix.set(m)
+        oldB.union(tfBounds())
+        oldB.inset(-4f, -4f)
+        if (oldB.intersect(0f, 0f, doc.width.toFloat(), doc.height.toFloat())) recomposite(oldB) else invalidate()
+    }
+
+    private fun tfUp() { tfHandle = 0; invalidate() }
+
+    private fun tfBounds(): RectF {
+        val f = tfFloat ?: return RectF()
+        val r = RectF(0f, 0f, f.width.toFloat(), f.height.toFloat())
+        tfMatrix.mapRect(r)
+        return r
+    }
+
+    /** 버튼용: 좌우/상하 뒤집기, 90도 회전, 처음 상태로 */
+    fun tfFlip(horizontal: Boolean) {
+        val f = tfFloat ?: return
+        if (horizontal) tfMatrix.preScale(-1f, 1f, f.width / 2f, f.height / 2f) else tfMatrix.preScale(1f, -1f, f.width / 2f, f.height / 2f)
+        recompositeAll()
+    }
+
+    fun tfRotate90() {
+        val f = tfFloat ?: return
+        tfMatrix.preRotate(90f, f.width / 2f, f.height / 2f)
+        recompositeAll()
+    }
+
+    fun tfReset() { tfMatrix.set(tfInit); recompositeAll() }
+
+    /** 테스트·키보드용: 변형 행렬에 이동·배율을 직접 적용 */
+    fun tfApplyDirect(dx: Float, dy: Float, scale: Float = 1f) {
+        val b = tfBounds()
+        tfMatrix.postScale(scale, scale, b.centerX(), b.centerY())
+        tfMatrix.postTranslate(dx, dy)
+        recompositeAll()
+    }
+
+    fun applyTransform() {
+        if (!transforming) return
+        val l = tfLayer ?: return
+        val f = tfFloat ?: return
+        val before = tfBefore ?: return
+        val spec = tfText
+        val edits = ArrayList<Edit>()
+        if (spec != null) {
+            val ns = spec.withMatrix(TextRender.specMatrixFromFloating(spec, tfMatrix))
+            TextRender.renderInto(l.bitmap, ns)
+            l.text = ns
+            edits.add(PixelEdit(l, Rect(0, 0, doc.width, doc.height), before, l.bitmap.copy(Bitmap.Config.ARGB_8888, false)))
+            edits.add(TextSpecEdit(l, spec, ns))
+        } else {
+            Canvas(l.bitmap).drawBitmap(f, tfMatrix, tfPaint)
+            edits.add(PixelEdit(l, Rect(0, 0, doc.width, doc.height), before, l.bitmap.copy(Bitmap.Config.ARGB_8888, false)))
+        }
+        // 선택 영역도 같이 옮김
+        selection?.let { sel ->
+            val inv = Matrix(); tfInit.invert(inv)
+            val mm = Matrix(inv); mm.postConcat(tfMatrix)
+            val np = Path(sel); np.transform(mm); selection = np
+        }
+        endTransform()
+        pushAndRefresh(if (edits.size == 1) edits[0] else CompoundEdit(edits))
+    }
+
+    fun cancelTransform() {
+        if (!transforming) return
+        val l = tfLayer
+        val before = tfBefore
+        if (l != null && before != null) Canvas(l.bitmap).drawBitmap(before, 0f, 0f, srcPaint)
+        endTransform()
+        recompositeAll()
+    }
+
+    private fun endTransform() {
+        transforming = false
+        tfFloat?.recycle(); tfFloat = null
+        tfBefore = null
+        tfLayer = null
+        tfText = null
+        listener?.onTransformChanged(false)
+    }
+
+    private val handlePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    private fun drawTransformHandles(canvas: Canvas, sc: Float) {
+        val c = tfCorners(tfMatrix)
+        val d = context.resources.displayMetrics.density
+        handlePaint.style = Paint.Style.STROKE
+        handlePaint.strokeWidth = 2f / sc
+        handlePaint.color = 0xFF3399FF.toInt()
+        val path = Path().apply { moveTo(c[0], c[1]); lineTo(c[2], c[3]); lineTo(c[4], c[5]); lineTo(c[6], c[7]); close() }
+        canvas.drawPath(path, handlePaint)
+        val mids = floatArrayOf((c[0] + c[2]) / 2, (c[1] + c[3]) / 2, (c[2] + c[4]) / 2, (c[3] + c[5]) / 2,
+            (c[4] + c[6]) / 2, (c[5] + c[7]) / 2, (c[6] + c[0]) / 2, (c[7] + c[1]) / 2)
+        val rr = 9f * d / sc
+        handlePaint.style = Paint.Style.FILL
+        for (i in 0 until 4) {
+            handlePaint.color = 0xFFFFFFFF.toInt(); canvas.drawCircle(c[i * 2], c[i * 2 + 1], rr, handlePaint)
+            handlePaint.color = 0xFF3399FF.toInt(); canvas.drawCircle(c[i * 2], c[i * 2 + 1], rr * 0.6f, handlePaint)
+            handlePaint.color = 0xFFFFFFFF.toInt(); canvas.drawRect(mids[i * 2] - rr * 0.6f, mids[i * 2 + 1] - rr * 0.6f, mids[i * 2] + rr * 0.6f, mids[i * 2 + 1] + rr * 0.6f, handlePaint)
+        }
+        // 회전 손잡이 (화면 좌표를 캔버스 좌표로)
+        val rs = rotHandleScreen()
+        val p = floatArrayOf(rs[0], rs[1]); inverse.mapPoints(p)
+        handlePaint.color = 0xFF2ECC71.toInt()
+        canvas.drawCircle(p[0], p[1], rr, handlePaint)
+        handlePaint.style = Paint.Style.STROKE
+        canvas.drawLine(mids[0], mids[1], p[0], p[1], handlePaint)
+    }
+
+    // =====================================================================
+    // 텍스트 / 사진 불러오기
+    // =====================================================================
+
+    fun addTextLayer(spec: TextSpec, x: Float, y: Float): Layer {
+        val m = Matrix(); m.setTranslate(x, y)
+        val sp = spec.withMatrix(m)
+        val l = Layer.blank(doc.width, doc.height, "텍스트: " + spec.text.lineSequence().first().take(12))
+        l.text = sp
+        TextRender.renderInto(l.bitmap, sp)
+        addLayerObject(l)
+        return l
+    }
+
+    fun editText(l: Layer, newSpec: TextSpec) {
+        val old = l.text ?: return
+        val ns = TextSpec(newSpec.text, newSpec.size, newSpec.color, newSpec.font, newSpec.bold, newSpec.vertical,
+            newSpec.outline, newSpec.outlineColor, old.matrix)
+        val before = l.bitmap.copy(Bitmap.Config.ARGB_8888, false)
+        TextRender.renderInto(l.bitmap, ns)
+        l.text = ns
+        l.name = "텍스트: " + ns.text.lineSequence().first().take(12)
+        pushAndRefresh(CompoundEdit(listOf(
+            PixelEdit(l, Rect(0, 0, doc.width, doc.height), before, l.bitmap.copy(Bitmap.Config.ARGB_8888, false)),
+            TextSpecEdit(l, old, ns),
+        )))
+    }
+
+    /** 사진을 새 레이어로 넣고(캔버스에 맞춤) 바로 변형 상태로 */
+    fun importImageLayer(img: Bitmap, name: String): Layer {
+        val l = Layer.blank(doc.width, doc.height, name)
+        val s = min(1f, min(doc.width * 0.9f / img.width, doc.height * 0.9f / img.height))
+        val w = img.width * s; val h = img.height * s
+        val dst = RectF((doc.width - w) / 2f, (doc.height - h) / 2f, (doc.width + w) / 2f, (doc.height + h) / 2f)
+        Canvas(l.bitmap).drawBitmap(img, null, dst, Paint(Paint.FILTER_BITMAP_FLAG))
+        addLayerObject(l)
+        val sel = selection
+        selection = null
+        beginTransform()
+        selection = sel
+        return l
+    }
+
+    private fun addLayerObject(l: Layer) {
+        val cur = doc.current
+        l.parent = if (cur.isFolder) null else cur.parent
+        val idx = doc.currentIndex + 1
+        insertLayerRaw(idx, l)
+        pushAndRefresh(AddLayerEdit(l, idx))
+    }
+
+    // =====================================================================
+    // 레이어 폴더
+    // =====================================================================
+
+    private fun snapshot(): List<Pair<Layer, Layer?>> = doc.layers.map { it to it.parent }
+
+    private fun applyStructure(list: List<Pair<Layer, Layer?>>) {
+        doc.layers.clear()
+        for ((l, p) in list) { l.parent = p; doc.layers.add(l) }
+        if (doc.current !in doc.layers) doc.current = doc.layers.lastOrNull() ?: doc.current
+    }
+
+    private fun commitStructure(before: List<Pair<Layer, Layer?>>, select: Layer? = null) {
+        if (select != null) doc.current = select
+        pushAndRefresh(StructureEdit(before, snapshot()))
+    }
+
+    fun childrenOf(f: Layer): List<Layer> = doc.layers.filter { it.parent === f }
+
+    /** 폴더 하나와 그 안의 레이어들 (목록 순서, 아래→위) */
+    private fun block(l: Layer): List<Layer> = if (l.isFolder) childrenOf(l) + l else listOf(l)
+
+    fun addFolder() {
+        val before = snapshot()
+        val cur = doc.current
+        val f = Layer(Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888), "폴더 " + doc.nextLayerName().removePrefix("레이어 "))
+        f.isFolder = true
+        if (cur.isFolder || cur.parent != null) {
+            // 폴더 안에는 폴더를 만들지 않음: 지금 폴더 바로 위에 새 폴더
+            val top = cur.parent ?: cur
+            doc.layers.add(doc.layers.indexOf(top) + 1, f)
+        } else {
+            // 지금 레이어를 새 폴더에 넣음
+            doc.layers.add(doc.layers.indexOf(cur) + 1, f)
+            cur.parent = f
+        }
+        commitStructure(before, f)
+    }
+
+    fun moveIntoFolder() {
+        val cur = doc.current
+        if (cur.isFolder || cur.parent != null) { listener?.onMessage("이미 폴더 안에 있거나 폴더예요"); return }
+        val i = doc.layers.indexOf(cur)
+        val above = doc.layers.getOrNull(i + 1)
+        val below = doc.layers.getOrNull(i - 1)
+        val before = snapshot()
+        when {
+            above != null && above.isFolder -> cur.parent = above
+            below != null && (below.isFolder || below.parent != null) -> {
+                val f = below.parent ?: below
+                doc.layers.remove(cur)
+                doc.layers.add(doc.layers.indexOf(f), cur)
+                cur.parent = f
+            }
+            else -> { listener?.onMessage("폴더 바로 위나 아래에 있는 레이어만 넣을 수 있어요"); return }
+        }
+        commitStructure(before, cur)
+    }
+
+    fun moveOutOfFolder() {
+        val cur = doc.current
+        val f = cur.parent ?: run { listener?.onMessage("폴더 안의 레이어가 아니에요"); return }
+        val before = snapshot()
+        doc.layers.remove(cur)
+        doc.layers.add(doc.layers.indexOf(f) + 1, cur)
+        cur.parent = null
+        commitStructure(before, cur)
+    }
+
+    fun toggleFolderCollapsed(f: Layer) {
+        f.collapsed = !f.collapsed
+        listener?.onLayersChanged()
+    }
+
+    /** 폴더 안 레이어들을 하나로 합쳐 일반 레이어로 */
+    fun mergeFolder() {
+        val f = doc.current.let { if (it.isFolder) it else it.parent } ?: run { listener?.onMessage("폴더를 고르세요"); return }
+        val before = snapshot()
+        val kids = childrenOf(f)
+        val out = Layer.blank(doc.width, doc.height, f.name)
+        val c = Canvas(out.bitmap)
+        val ta = Bitmap.createBitmap(doc.width, doc.height, Bitmap.Config.ARGB_8888)
+        val tb = Bitmap.createBitmap(doc.width, doc.height, Bitmap.Config.ARGB_8888)
+        val ts = Bitmap.createBitmap(doc.width, doc.height, Bitmap.Config.ARGB_8888)
+        composeItems(c, out.bitmap, kids, 0, 0, ta, tb, ts, 0)
+        ta.recycle(); tb.recycle(); ts.recycle()
+        out.opacity = f.opacity; out.blend = f.blend; out.visible = f.visible
+        val idx = doc.layers.indexOf(f)
+        doc.layers.removeAll(kids.toSet() + f)
+        doc.layers.add((idx - kids.size).coerceIn(0, doc.layers.size), out)
+        commitStructure(before, out)
     }
 
     @Suppress("unused")

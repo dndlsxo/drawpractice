@@ -37,6 +37,14 @@ object Shortcuts {
         Triple("play", "애니메이션 재생/멈춤", "SPACE"),
         Triple("prevFrame", "이전 프레임", "COMMA"),
         Triple("nextFrame", "다음 프레임", "PERIOD"),
+        Triple("select", "선택 도구", "M"),
+        Triple("text", "텍스트 도구", "T"),
+        Triple("transform", "변형 시작", "Ctrl+T"),
+        Triple("applyTransform", "변형 적용", "ENTER"),
+        Triple("cancel", "변형 취소 / 선택 해제", "ESCAPE"),
+        Triple("selectAll", "전체 선택", "Ctrl+A"),
+        Triple("deselect", "선택 해제", "Ctrl+D"),
+        Triple("import", "사진 불러오기", "Ctrl+I"),
     )
 
     fun specOf(e: KeyEvent): String {

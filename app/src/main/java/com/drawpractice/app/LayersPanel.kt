@@ -32,6 +32,7 @@ class LayersPanel(context: Context, private val cv: CanvasView) : LinearLayout(c
     private var dragBefore: LayerProps? = null
     private val checker: Bitmap by lazy { makeChecker() }
     private val specialBtn = context.toolButton("조정 편집") { special() }
+    private val textRasterBtn = context.toolButton("래스터화") { confirmRasterize("텍스트 레이어") }
 
     init {
         orientation = VERTICAL
@@ -105,6 +106,15 @@ class LayersPanel(context: Context, private val cv: CanvasView) : LinearLayout(c
         ops4.addView(context.toolButton("+ 조정") { (context as? android.app.Activity)?.let { FilterUi.newAdjustmentLayer(it, cv) } })
         ops4.addView(specialBtn)
         addView(ops4)
+        val ops5 = context.hbox()
+        ops5.addView(context.toolButton("+ 폴더") { cv.addFolder() })
+        ops5.addView(context.toolButton("폴더에 넣기") { cv.moveIntoFolder() })
+        ops5.addView(context.toolButton("빼기") { cv.moveOutOfFolder() })
+        ops5.addView(context.toolButton("폴더 합치기") { cv.mergeFolder() })
+        val hs = android.widget.HorizontalScrollView(context); hs.isHorizontalScrollBarEnabled = false; hs.addView(ops5)
+        addView(hs)
+        textRasterBtn.visibility = View.GONE
+        ops4.addView(textRasterBtn)
     }
 
     fun refresh() {
@@ -115,6 +125,7 @@ class LayersPanel(context: Context, private val cv: CanvasView) : LinearLayout(c
         // 위쪽 레이어가 목록 위에 오도록 역순
         for (i in doc.layers.indices.reversed()) {
             val l = doc.layers[i]
+            if (l.parent?.collapsed == true) continue
             list.addView(row(l, l === doc.current))
         }
         val cur = doc.current
@@ -123,8 +134,9 @@ class LayersPanel(context: Context, private val cv: CanvasView) : LinearLayout(c
         blendBtn.text = Blends.label(cur.blend)
         alphaLock.isChecked = cur.alphaLock
         clipping.isChecked = cur.clipping
-        specialBtn.visibility = if (cur.isAdjust || cur.isVector) View.VISIBLE else View.GONE
-        specialBtn.text = if (cur.isAdjust) "조정 편집" else "래스터화"
+        specialBtn.visibility = if (cur.isAdjust || cur.isVector || cur.isText) View.VISIBLE else View.GONE
+        specialBtn.text = when { cur.isAdjust -> "조정 편집"; cur.isText -> "텍스트 편집"; else -> "래스터화" }
+        textRasterBtn.visibility = if (cur.isText) View.VISIBLE else View.GONE
         refreshing = false
     }
 
@@ -142,11 +154,14 @@ class LayersPanel(context: Context, private val cv: CanvasView) : LinearLayout(c
         lp.bottomMargin = context.dp(4)
         r.layoutParams = lp
 
+        if (l.parent != null) r.addView(View(context), LayoutParams(context.dp(18), 1))
         if (l.clipping) r.addView(context.label("↳", 16f).apply { setPadding(0, 0, context.dp(4), 0) })
 
-        if (l.isAdjust) {
+        if (l.isAdjust || l.isFolder) {
             val badge = TextView(context).apply {
-                text = "◐"; textSize = 26f; gravity = Gravity.CENTER; setTextColor(C_TEXT)
+                text = if (l.isFolder) (if (l.collapsed) "📁▸" else "📂▾") else "◐"
+                textSize = if (l.isFolder) 18f else 26f; gravity = Gravity.CENTER; setTextColor(C_TEXT)
+                if (l.isFolder) setOnClickListener { cv.toggleFolderCollapsed(l) }
                 background = roundBg(0xFF444650.toInt(), context.dp(4).toFloat())
             }
             r.addView(badge, LayoutParams(context.dp(56), context.dp(56)))
@@ -162,7 +177,13 @@ class LayersPanel(context: Context, private val cv: CanvasView) : LinearLayout(c
             text = l.name; setTextColor(C_TEXT); textSize = 13f; maxLines = 1
         })
         texts.addView(TextView(context).apply {
-            val kind = when { l.isAdjust -> "조정: ${l.adjust?.type?.label} · "; l.isVector -> "✒ 벡터 · "; else -> "" }
+            val kind = when {
+                l.isFolder -> "폴더 · ${cv.childrenOf(l).size}개 · "
+                l.isAdjust -> "조정: ${l.adjust?.type?.label} · "
+                l.isVector -> "✒ 벡터 · "
+                l.isText -> "T 텍스트 · "
+                else -> ""
+            }
             text = kind + "${Blends.label(l.blend)} · ${(l.opacity * 100).toInt()}%" + (if (l.alphaLock) " · 잠금" else "")
             setTextColor(0xFFAAAAAA.toInt()); textSize = 11f
         })
@@ -210,11 +231,16 @@ class LayersPanel(context: Context, private val cv: CanvasView) : LinearLayout(c
         val l = cv.doc.current
         when {
             l.isAdjust -> (context as? android.app.Activity)?.let { FilterUi.editAdjustmentLayer(it, cv, l) }
-            l.isVector -> AlertDialog.Builder(context)
-                .setMessage("벡터 레이어를 일반 레이어로 바꿀까요? 바꾸면 선을 하나씩 옮기거나 고칠 수 없어요. (실행 취소 가능)")
-                .setPositiveButton("래스터화") { _, _ -> cv.rasterizeCurrent() }
-                .setNegativeButton("취소", null).show()
+            l.isText -> (context as? android.app.Activity)?.let { a -> TextUi.dialog(a, l.text, cv.color) { cv.editText(l, it) } }
+            l.isVector -> confirmRasterize("벡터 레이어")
         }
+    }
+
+    private fun confirmRasterize(kind: String) {
+        AlertDialog.Builder(context)
+            .setMessage("$kind 를 일반 레이어로 바꿀까요? 바꾸면 붓으로 그릴 수 있지만, 다시 글자·선 단위로 고칠 수는 없어요. (실행 취소 가능)")
+            .setPositiveButton("래스터화") { _, _ -> cv.rasterizeCurrent() }
+            .setNegativeButton("취소", null).show()
     }
 
     private fun pickBlend() {

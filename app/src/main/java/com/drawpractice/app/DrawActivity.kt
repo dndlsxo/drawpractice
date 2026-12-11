@@ -26,6 +26,7 @@ class DrawActivity : Activity(), CanvasView.Listener {
     companion object {
         const val EXTRA_ID = "id"
         private const val REQ_IMAGES = 11
+        private const val REQ_IMPORT = 12
     }
 
     private lateinit var prefs: Prefs
@@ -73,6 +74,7 @@ class DrawActivity : Activity(), CanvasView.Listener {
         buildLeftBar()
         buildBottomBar()
         buildVectorBar()
+        buildSelectionBars()
         animBar = AnimBar(this, cv) { animBar.refresh(); layersPanel.refresh() }
         animBar.visibility = View.GONE
         val alp = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM)
@@ -135,6 +137,8 @@ class DrawActivity : Activity(), CanvasView.Listener {
         topBar.addView(toolButton("⤢ 맞춤") { cv.fitToView() })
         topBar.addView(toolButton("참고·타이머") { toggleReference() })
         topBar.addView(toolButton("필터") { if (loaded) FilterUi.filterMenu(this, cv) })
+        topBar.addView(toolButton("⤧ 변형") { if (loaded) cv.beginTransform() })
+        topBar.addView(toolButton("사진") { if (loaded) pickImport() })
         topBar.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
         topBar.addView(toolButton("저장") { save { toast("저장했어요") } })
         topBar.addView(toolButton("내보내기") { exportDialog() })
@@ -196,6 +200,8 @@ class DrawActivity : Activity(), CanvasView.Listener {
         tb(Tool.LASSO_ERASE, "◌ 올가미 지움")
         tb(Tool.SHAPE, "▭ 도형")
         tb(Tool.VECTOR_EDIT, "✒ 벡터 편집")
+        tb(Tool.SELECT, "⬚ 선택")
+        tb(Tool.TEXT, "T 텍스트")
         row.addView(toolButton("✳ 대칭 자") { symmetryDialog() })
         row.addView(toolButton("☰ 레이어") { toggleLayers() })
         row.addView(toolButton("⚙ 설정") { toolSettings(cv.tool) })
@@ -204,6 +210,77 @@ class DrawActivity : Activity(), CanvasView.Listener {
         bottomBar.setBackgroundColor(C_BAR)
         bottomBar.addView(row)
         root.addView(bottomBar, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56), Gravity.BOTTOM))
+    }
+
+    private lateinit var selBar: LinearLayout
+    private lateinit var tfBar: LinearLayout
+
+    private fun floatingBar(vararg items: Pair<String, () -> Unit>): LinearLayout {
+        val bar = hbox()
+        bar.background = roundBg(C_BAR, dp(10).toFloat())
+        bar.setPadding(dp(6), 0, dp(6), 0)
+        for ((t, f) in items) bar.addView(toolButton(t) { f() })
+        bar.visibility = View.GONE
+        val hs = HorizontalScrollView(this); hs.isHorizontalScrollBarEnabled = false; hs.addView(bar)
+        val lp = FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL)
+        lp.topMargin = dp(58)
+        root.addView(hs, lp)
+        return bar
+    }
+
+    private fun buildSelectionBars() {
+        selBar = floatingBar(
+            "선택:" to {},
+            "변형" to { cv.beginTransform() },
+            "지우기" to { cv.clearInSelection() },
+            "채우기" to { cv.fillSelection() },
+            "복사→새 레이어" to { cv.copySelectionToNewLayer(false) },
+            "잘라내기→새 레이어" to { cv.copySelectionToNewLayer(true) },
+            "반전" to { cv.invertSelection() },
+            "해제" to { cv.setSelection(null) },
+        )
+        tfBar = floatingBar(
+            "변형:" to {},
+            "⇋ 좌우" to { cv.tfFlip(true) },
+            "⇅ 상하" to { cv.tfFlip(false) },
+            "↻ 90°" to { cv.tfRotate90() },
+            "원래대로" to { cv.tfReset() },
+            "✓ 적용" to { cv.applyTransform() },
+            "✕ 취소" to { cv.cancelTransform() },
+        )
+        tfBar.setBackgroundColor(0xEE1D3B66.toInt())
+    }
+
+    @Suppress("DEPRECATION")
+    private fun pickImport() {
+        val i = Intent(Intent.ACTION_OPEN_DOCUMENT)
+        i.addCategory(Intent.CATEGORY_OPENABLE)
+        i.type = "image/*"
+        startActivityForResult(i, REQ_IMPORT)
+    }
+
+    private fun importImage(uri: Uri) {
+        toast("사진 불러오는 중…")
+        val maxSide = maxOf(cv.doc.width, cv.doc.height)
+        Thread {
+            val bmp = try {
+                val src = android.graphics.ImageDecoder.createSource(contentResolver, uri)
+                android.graphics.ImageDecoder.decodeBitmap(src) { dec, info, _ ->
+                    val m = maxOf(info.size.width, info.size.height)
+                    if (m > maxSide) {
+                        val r = maxSide.toFloat() / m
+                        dec.setTargetSize((info.size.width * r).toInt().coerceAtLeast(1), (info.size.height * r).toInt().coerceAtLeast(1))
+                    }
+                    dec.allocator = android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
+                }
+            } catch (e: Throwable) { null }
+            runOnUiThread {
+                if (bmp == null) { toast("사진을 열지 못했어요"); return@runOnUiThread }
+                cv.importImageLayer(bmp, "사진")
+                bmp.recycle()
+                toast("손잡이로 위치·크기를 맞추고 ✓ 적용을 누르세요. 따라 그리려면 레이어 불투명도를 낮추세요")
+            }
+        }.start()
     }
 
     private fun buildVectorBar() {
@@ -358,6 +435,21 @@ class DrawActivity : Activity(), CanvasView.Listener {
                 checkRow(box, "안을 채우기 (사각형·타원)", cv.shapeFill) { cv.shapeFill = it }
                 box.addView(label("테두리는 지금 브러시 종류와 크기로 그려져요.", 11f, 0xFF999999.toInt()))
             }
+            Tool.SELECT -> {
+                title = "선택"
+                val g = android.widget.RadioGroup(this)
+                SelectShape.values().forEachIndexed { i, sh ->
+                    val rb = android.widget.RadioButton(this); rb.text = sh.label; rb.id = 6000 + i; rb.setTextColor(C_TEXT); g.addView(rb)
+                }
+                g.check(6000 + cv.selectShape.ordinal)
+                g.setOnCheckedChangeListener { _, id -> cv.selectShape = SelectShape.values()[id - 6000] }
+                box.addView(g)
+                box.addView(label("선택 영역이 있으면 브러시·채우기가 그 안에만 칠해져요.\n위쪽 막대에서 변형(이동·크기·회전)·지우기·복사를 할 수 있어요. 빈 곳을 짧게 누르면 선택이 풀려요.", 12f, 0xFF999999.toInt()))
+            }
+            Tool.TEXT -> {
+                title = "텍스트"
+                box.addView(label("캔버스에서 글자를 넣을 자리를 누르세요. 글자는 새 텍스트 레이어로 들어가고,\n위치·크기·회전은 '⤧ 변형', 글자 수정은 레이어 창의 '텍스트 편집'으로 해요."))
+            }
             Tool.VECTOR_EDIT -> {
                 title = "벡터 편집"
                 box.addView(label("벡터 레이어(레이어 창 → + 벡터)에 그린 선은 나중에 하나씩 고칠 수 있어요.\n\n" +
@@ -425,6 +517,7 @@ class DrawActivity : Activity(), CanvasView.Listener {
     @Suppress("DEPRECATION")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQ_IMPORT && resultCode == RESULT_OK) { data?.data?.let { importImage(it) }; return }
         if (requestCode != REQ_IMAGES || resultCode != RESULT_OK || data == null) return
         val uris = mutableListOf<Uri>()
         val clip = data.clipData
@@ -629,6 +722,20 @@ class DrawActivity : Activity(), CanvasView.Listener {
         vectorCount.text = if (count == 0) "선을 눌러 선택" else "${count}개 선택"
     }
 
+    override fun onSelectionChanged(has: Boolean) {
+        selBar.visibility = if (has && !cv.transforming) View.VISIBLE else View.GONE
+    }
+
+    override fun onTransformChanged(active: Boolean) {
+        tfBar.visibility = if (active) View.VISIBLE else View.GONE
+        selBar.visibility = if (!active && cv.hasSelection) View.VISIBLE else View.GONE
+        if (this::vectorBar.isInitialized && active) vectorBar.visibility = View.GONE
+    }
+
+    override fun onTextRequest(x: Float, y: Float) {
+        TextUi.dialog(this, null, cv.color) { spec -> cv.addTextLayer(spec, x, y) }
+    }
+
     override fun onPlaybackChanged(playing: Boolean) {
         if (cv.doc.anim.enabled) animBar.onPlaybackChanged()
     }
@@ -693,6 +800,14 @@ class DrawActivity : Activity(), CanvasView.Listener {
             "play" -> if (cv.doc.anim.enabled) { if (cv.playing) cv.stopPlayback() else cv.startPlayback() }
             "prevFrame" -> if (cv.doc.anim.enabled) frameStep(-1)
             "nextFrame" -> if (cv.doc.anim.enabled) frameStep(1)
+            "select" -> selectTool(Tool.SELECT)
+            "text" -> selectTool(Tool.TEXT)
+            "transform" -> cv.beginTransform()
+            "applyTransform" -> if (cv.transforming) cv.applyTransform()
+            "cancel" -> if (cv.transforming) cv.cancelTransform() else cv.setSelection(null)
+            "selectAll" -> cv.selectAll()
+            "deselect" -> cv.setSelection(null)
+            "import" -> pickImport()
         }
     }
 

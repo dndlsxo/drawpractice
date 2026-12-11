@@ -125,6 +125,9 @@ object ProjectStore {
                 put("alphaLock", l.alphaLock); put("clipping", l.clipping)
             }
             l.adjust?.let { o.put("adjust", it.toJson()) }
+            l.text?.let { o.put("text", it.toJson()) }
+            if (l.isFolder) { o.put("folder", true); o.put("collapsed", l.collapsed) }
+            l.parent?.let { o.put("parent", doc.layers.indexOf(it)) }
             l.vector?.let { list ->
                 val vname = "V${token}_$i.json"
                 File(d, vname).writeText(VStroke.listToJson(list).toString())
@@ -165,13 +168,17 @@ object ProjectStore {
             val f = File(d, o.getString("file"))
             val adj = o.optJSONObject("adjust")?.let { Adjustment.fromJson(it) }
             var bmp = if (f.exists()) BitmapFactory.decodeFile(f.absolutePath, opts) else null
-            if (adj != null) {
+            val isFolder = o.optBoolean("folder", false)
+            if (adj != null || isFolder) {
                 bmp = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
             } else if (bmp == null || bmp.width != m.width || bmp.height != m.height) {
                 bmp = Bitmap.createBitmap(m.width, m.height, Bitmap.Config.ARGB_8888)
             }
             val l = Layer(bmp!!, o.optString("name", "레이어 ${i + 1}"))
             l.adjust = adj
+            l.isFolder = isFolder
+            l.collapsed = o.optBoolean("collapsed", false)
+            o.optJSONObject("text")?.let { l.text = TextSpec.fromJson(it) }
             val vf = o.optString("vectorFile", "")
             if (vf.isNotEmpty()) {
                 val list = try { VStroke.listFromJson(JSONArray(File(d, vf).readText())) } catch (e: Exception) { mutableListOf() }
@@ -184,6 +191,11 @@ object ProjectStore {
             l.alphaLock = o.optBoolean("alphaLock", false)
             l.clipping = o.optBoolean("clipping", false)
             doc.layers.add(l)
+        }
+        // 폴더 연결 복원
+        for (i in 0 until m.layersJson.length()) {
+            val pi = m.layersJson.getJSONObject(i).optInt("parent", -1)
+            if (pi >= 0 && pi < doc.layers.size && i < doc.layers.size && doc.layers[pi].isFolder) doc.layers[i].parent = doc.layers[pi]
         }
         if (doc.layers.isEmpty()) doc.layers.add(Layer.blank(m.width, m.height, "레이어 1"))
         doc.current = doc.layers[m.currentIndex.coerceIn(0, doc.layers.size - 1)]

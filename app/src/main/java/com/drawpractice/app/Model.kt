@@ -55,8 +55,20 @@ class Layer(var bitmap: Bitmap, var name: String) {
     /** 벡터 레이어이면 선 목록 (bitmap은 선들을 그려 둔 결과) */
     var vector: MutableList<VStroke>? = null
 
+    /** 텍스트 레이어이면 글자 설정 (bitmap은 그 글자를 그린 결과) */
+    var text: TextSpec? = null
+    /** 폴더이면 true (bitmap은 1×1 자리표시). 폴더의 자식은 목록에서 폴더 바로 아래에 이어서 놓인다. */
+    var isFolder = false
+    /** 이 레이어가 들어 있는 폴더 (없으면 null) */
+    var parent: Layer? = null
+    /** 레이어 창에서 폴더 접기 */
+    var collapsed = false
+
     val isAdjust get() = adjust != null
     val isVector get() = vector != null
+    val isText get() = text != null
+    /** 붓으로 그릴 수 있는 일반 레이어인지 */
+    val isPaintable get() = !isAdjust && !isVector && !isText && !isFolder
 
     fun props() = LayerProps(name, visible, opacity, blend, alphaLock, clipping)
     fun apply(p: LayerProps) {
@@ -150,6 +162,11 @@ class MoveLayerEdit(val from: Int, val to: Int) : Edit()
 class PropsEdit(val layer: Layer, val before: LayerProps, val after: LayerProps) : Edit()
 class BgEdit(val before: Int, val after: Int) : Edit()
 class AdjEdit(val layer: Layer, val before: Adjustment?, val after: Adjustment?) : Edit()
+class TextSpecEdit(val layer: Layer, val before: TextSpec?, val after: TextSpec?) : Edit()
+/** 레이어 순서·폴더 구조 전체를 바꿈 (폴더 작업용) */
+class StructureEdit(val before: List<Pair<Layer, Layer?>>, val after: List<Pair<Layer, Layer?>>) : Edit() {
+    override val bytes: Long get() = (before + after).map { it.first }.distinct().sumOf { it.bitmap.allocationByteCount.toLong() } / 4
+}
 /** 벡터 선 목록 변경 (null = 래스터 레이어) */
 class VectorEdit(val layer: Layer, val before: List<VStroke>?, val after: List<VStroke>?) : Edit()
 class CompoundEdit(val edits: List<Edit>) : Edit() {
