@@ -124,7 +124,7 @@ class BrushType(
         val SOFTBRUSH = BrushType("SOFTBRUSH", "부드러운 브러시 (명암)", PAINT, STAMP_SOFT, 0.3f, 0.1f, 0.3f, pressureOpacity = true)
         val WATERCOLOR = BrushType("WATERCOLOR", "수채화", PAINT, STAMP_WET, 0.22f, 0.1f, 0.4f, pressureOpacity = true, sizeJitter = 0.1f)
         val OIL = BrushType("OIL", "유화 붓", PAINT, STAMP_BRISTLE, 0.9f, 0.05f, 0.3f, followStroke = true)
-        val FLAT = BrushType("FLAT", "평붓", PAINT, STAMP_BRISTLE, 0.8f, 0.04f, 0.5f, followStroke = true, aspect = 0.45f)
+        val FLAT = BrushType("FLAT", "평붓", PAINT, STAMP_NONE, 0.85f, 0.03f, 0.5f, followStroke = true, angle = 90f, aspect = 0.3f)
         val GOUACHE = BrushType("GOUACHE", "과슈 (불투명 물감)", PAINT, STAMP_NONE, 0.85f, 0.06f, 0.4f, aspect = 0.85f, angleJitter = 0.3f, sizeJitter = 0.1f)
         val HAIR = BrushType("HAIR", "머리카락 결", PAINT, STAMP_BRISTLE, 0.5f, 0.05f, 0.1f, pressureOpacity = true, followStroke = true)
         val SMUDGE = BrushType("SMUDGE", "손가락 (문지르기)", PAINT, STAMP_SOFT, 0.6f, 0.15f, 0.5f, smudge = true)

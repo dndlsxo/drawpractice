@@ -45,7 +45,7 @@ object BrushUi {
                 iv.setImageBitmap(StrokeReplay.preview(b, act.dp(200), act.dp(46), previewColor))
                 row.addView(iv, LinearLayout.LayoutParams(act.dp(200), act.dp(46)))
                 row.addView(TextView(act).apply {
-                    text = "  " + b.label; textSize = 15f; setTextColor(C_TEXT)
+                    text = b.label; textSize = 15f; setTextColor(C_TEXT); setPadding(act.dp(12), 0, 0, 0)
                 }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
                 row.setOnClickListener { onPick(b); dialog?.dismiss() }
                 row.setOnLongClickListener {

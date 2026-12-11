@@ -207,10 +207,11 @@ tap_text "⋮"; tap_text "키보드 단축키 설정"; sleep 1; shot 40_shortcut
 tap_text "닫기"
 
 step "14-6. 브러시 고르기 창 + 편집기"
-tap_text "✎ 브러시"; tap_text "✎ 브러시"; sleep 2; shot 41_brush_picker
+tap_text "✎ 브러시"; sleep 1; tap_text "✎ 브러시" || true; sleep 2; shot 41_brush_picker
 tap_text "페인트"; sleep 1; shot 42_brush_paint
 tap_text "효과·스탬프"; sleep 1; shot 43_brush_fx
-tap_text "반짝이"; sleep 1
+tap_text "평붓" || true
+tap_text "효과·스탬프" || true; tap_text "반짝이"; sleep 1
 adb shell input stylus swipe $((CX - H / 3)) $((CY + H / 3)) $((CX + H / 3)) $((CY + H / 3)) 600
 shot 44_sparkle_drawn
 tap_text "✎ 브러시"; tap_text "지금 브러시 편집"; sleep 2; shot 45_brush_editor
