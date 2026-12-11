@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 앱 전체: 어두운 바탕 + 파란 강조색 (디자인 C1) -->
+    <style name="Kkeujeok" parent="android:Theme.Material.NoActionBar">
+        <item name="android:colorAccent">@color/k_accent</item>
+        <item name="android:colorPrimary">@color/k_bg</item>
+        <item name="android:colorPrimaryDark">@color/k_bg</item>
+        <item name="android:colorBackground">@color/k_bg</item>
+        <item name="android:windowBackground">@color/k_bg</item>
+        <item name="android:statusBarColor">@color/k_bg</item>
+        <item name="android:navigationBarColor">@color/k_bg</item>
+        <item name="android:textColorPrimary">@color/k_text</item>
+        <item name="android:textColorSecondary">@color/k_text2</item>
+        <item name="android:alertDialogTheme">@style/Kkeujeok.Dialog</item>
+        <item name="android:popupMenuStyle">@android:style/Widget.Material.PopupMenu</item>
+    </style>
+
+    <style name="Kkeujeok.Dialog" parent="android:Theme.Material.Dialog.Alert">
+        <item name="android:windowBackground">@drawable/k_dialog_bg</item>
+        <item name="android:colorAccent">@color/k_accent</item>
+        <item name="android:colorBackground">@color/k_surface</item>
+        <item name="android:textColorPrimary">@color/k_text</item>
+        <item name="android:textColorSecondary">@color/k_text2</item>
+        <item name="android:backgroundDimAmount">0.35</item>
+        <item name="android:windowMinWidthMajor">45%</item>
+        <item name="android:windowMinWidthMinor">80%</item>
+    </style>
+</resources>

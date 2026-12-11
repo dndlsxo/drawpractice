@@ -35,12 +35,12 @@ object BrushUi {
             list.removeAllViews()
             val items = BrushType.values().filter { (if (it.custom) "내 브러시" else it.category) == cat }
             if (items.isEmpty()) {
-                list.addView(act.label("아직 직접 만든 브러시가 없어요.\n브러시를 고른 뒤 '편집'에서 '내 브러시로 저장'을 누르면 여기에 생겨요.", 13f, 0xFF999999.toInt()))
+                list.addView(act.label("아직 직접 만든 브러시가 없어요.\n브러시를 고른 뒤 '편집'에서 '내 브러시로 저장'을 누르면 여기에 생겨요.", 13f, C_TEXT2))
             }
             for (b in items) {
                 val row = act.hbox()
                 row.setPadding(act.dp(6), act.dp(4), act.dp(6), act.dp(4))
-                row.background = roundBg(if (b.id == current.id) 0xFF2F4F86.toInt() else 0xFF2A2B30.toInt(), act.dp(8).toFloat())
+                row.background = roundBg(if (b.id == current.id) C_ACTIVE else C_ROW, act.dp(8).toFloat())
                 val iv = ImageView(act)
                 iv.setImageBitmap(StrokeReplay.preview(b, act.dp(200), act.dp(46), previewColor))
                 row.addView(iv, LinearLayout.LayoutParams(act.dp(200), act.dp(46)))
@@ -66,7 +66,7 @@ object BrushUi {
         }
         val ts = HorizontalScrollView(act); ts.isHorizontalScrollBarEnabled = false; ts.addView(tabs)
         root.addView(ts)
-        root.addView(act.label("눌러서 고르고, 길게 누르면 편집해요.", 11f, 0xFF999999.toInt()))
+        root.addView(act.label("눌러서 고르고, 길게 누르면 편집해요.", 11f, C_TEXT2))
         val sv = ScrollView(act); sv.addView(list)
         root.addView(sv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, act.dp(440)))
         showCategory(if (current.custom) "내 브러시" else current.category)
@@ -116,7 +116,7 @@ object BrushUi {
         act.checkRow(box, "그리는 방향으로 돌리기", b.followStroke) { b = b.copy(followStroke = it); refresh() }
         act.seekRow(box, "한 번에 찍는 개수", 15, b.count - 1, { "${it + 1}" }) { b = b.copy(count = it + 1); refresh() }
         act.seekRow(box, "도장 크기 배율", 95, pct(b.dotScale) - 5, { "${it + 5}%" }) { b = b.copy(dotScale = (it + 5) / 100f); refresh() }
-        if (b.smudge) box.addView(act.label("손가락 브러시: 진하기가 높을수록 색이 멀리 끌려가요.", 11f, 0xFF999999.toInt()))
+        if (b.smudge) box.addView(act.label("손가락 브러시: 진하기가 높을수록 색이 멀리 끌려가요.", 11f, C_TEXT2))
 
         val sv = ScrollView(act); sv.addView(box)
         val d = AlertDialog.Builder(act).setTitle("브러시 편집").setView(sv)

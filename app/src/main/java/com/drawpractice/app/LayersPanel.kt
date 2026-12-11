@@ -34,30 +34,49 @@ class LayersPanel(context: Context, private val cv: CanvasView) : LinearLayout(c
     private val specialBtn = context.toolButton("조정 편집") { special() }
     private val textRasterBtn = context.toolButton("래스터화") { confirmRasterize("텍스트 레이어") }
 
+    private val blendValue = context.label("", 14f, 0xFF64D2FF.toInt())
+    private lateinit var moreBtn: android.widget.ImageButton
+
     init {
         orientation = VERTICAL
-        setBackgroundColor(C_BAR)
-        setPadding(context.dp(8), context.dp(8), context.dp(8), context.dp(8))
+        glass(26)
+        setPadding(context.dp(12), context.dp(12), context.dp(12), context.dp(12))
         isClickable = true
 
-        addView(context.label("레이어", 16f).apply { setPadding(context.dp(4), 0, 0, context.dp(6)) })
+        // 머리: 제목 + 폴더 + 추가
+        val head = context.hbox()
+        head.setPadding(context.dp(6), 0, 0, context.dp(6))
+        head.addView(context.label("레이어", 17f).apply { typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL) },
+            LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+        head.addView(smallIcon(R.drawable.ic_folder, "새 폴더") { cv.addFolder() })
+        head.addView(smallIcon(R.drawable.ic_plus, "레이어 추가", C_ACTIVE) { cv.addLayer() })
+        addView(head)
 
         val scroll = ScrollView(context)
+        scroll.isVerticalScrollBarEnabled = false
         scroll.addView(list)
         addView(scroll, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
 
+        addView(View(context).apply { setBackgroundColor(C_DIVIDER) }, LayoutParams(LayoutParams.MATCH_PARENT, context.dp(1)).apply { setMargins(0, context.dp(6), 0, context.dp(6)) })
+
         // 선택한 레이어 설정
-        val props = context.vbox(4)
-        props.addView(opacityLabel)
-        props.addView(opacity)
-        val r1 = context.hbox()
-        r1.addView(context.label("합성 ", 12f))
-        r1.addView(blendBtn)
-        props.addView(r1)
+        val blendRow = context.hbox()
+        blendRow.setPadding(context.dp(6), 0, context.dp(6), 0)
+        blendRow.background = ripple(null, roundBg(0xFFFFFFFF.toInt(), context.dp(12).toFloat()))
+        blendRow.contentDescription = "합성 모드"
+        blendRow.addView(context.label("합성 모드", 14f), LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+        blendRow.addView(blendValue)
+        blendRow.setOnClickListener { pickBlend() }
+        addView(blendRow, LayoutParams(LayoutParams.MATCH_PARENT, context.dp(40)))
+        opacityLabel.setTextColor(C_TEXT)
+        opacityLabel.textSize = 14f
+        opacityLabel.setPadding(context.dp(6), context.dp(4), 0, 0)
+        addView(opacityLabel)
+        addView(opacity)
         val r2 = context.hbox()
+        alphaLock.textSize = 13f; clipping.textSize = 13f
         r2.addView(alphaLock); r2.addView(clipping)
-        props.addView(r2)
-        addView(props)
+        addView(r2)
 
         opacity.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(s: SeekBar?, p: Int, fromUser: Boolean) {
@@ -85,36 +104,49 @@ class LayersPanel(context: Context, private val cv: CanvasView) : LinearLayout(c
             cv.commitProps(l, l.props(), l.props().copy(clipping = b))
         }
 
-        // 레이어 작업 버튼
-        val ops1 = context.hbox()
-        ops1.addView(context.toolButton("+ 추가") { cv.addLayer() })
-        ops1.addView(context.toolButton("복제") { cv.duplicateLayer() })
-        ops1.addView(context.toolButton("삭제") { confirmDelete() })
-        addView(ops1)
-        val ops2 = context.hbox()
-        ops2.addView(context.toolButton("▲") { cv.moveLayer(true) })
-        ops2.addView(context.toolButton("▼") { cv.moveLayer(false) })
-        ops2.addView(context.toolButton("아래로 병합") { cv.mergeDown() })
-        addView(ops2)
-        val ops3 = context.hbox()
-        ops3.addView(context.toolButton("비우기") { cv.clearLayer() })
-        ops3.addView(context.toolButton("좌우 뒤집기") { cv.flipLayerContent(true) })
-        ops3.addView(context.toolButton("이름") { rename() })
-        addView(ops3)
-        val ops4 = context.hbox()
-        ops4.addView(context.toolButton("+ 벡터") { cv.addVectorLayer() })
-        ops4.addView(context.toolButton("+ 조정") { (context as? android.app.Activity)?.let { FilterUi.newAdjustmentLayer(it, cv) } })
-        ops4.addView(specialBtn)
-        addView(ops4)
-        val ops5 = context.hbox()
-        ops5.addView(context.toolButton("+ 폴더") { cv.addFolder() })
-        ops5.addView(context.toolButton("폴더에 넣기") { cv.moveIntoFolder() })
-        ops5.addView(context.toolButton("빼기") { cv.moveOutOfFolder() })
-        ops5.addView(context.toolButton("폴더 합치기") { cv.mergeFolder() })
-        val hs = android.widget.HorizontalScrollView(context); hs.isHorizontalScrollBarEnabled = false; hs.addView(ops5)
-        addView(hs)
+        // 레이어 작업: 자주 쓰는 것은 아이콘, 나머지는 '더 보기'
+        val ops = context.hbox()
+        ops.setPadding(0, context.dp(4), 0, 0)
+        fun op(res: Int, desc: String, tint: Int = C_TEXT, f: () -> Unit) {
+            ops.addView(smallIcon(res, desc, 0, tint) { f() }, LayoutParams(0, context.dp(40), 1f))
+        }
+        op(R.drawable.ic_dup, "복제") { cv.duplicateLayer() }
+        op(R.drawable.ic_up, "위로") { cv.moveLayer(true) }
+        op(R.drawable.ic_down, "아래로") { cv.moveLayer(false) }
+        op(R.drawable.ic_merge, "아래로 병합") { cv.mergeDown() }
+        moreBtn = smallIcon(R.drawable.ic_more, "레이어 더 보기") { moreMenu() }
+        ops.addView(moreBtn, LayoutParams(0, context.dp(40), 1f))
+        op(R.drawable.ic_trash, "삭제", C_DANGER) { confirmDelete() }
+        addView(ops)
+
+        val special = context.hbox()
+        special.addView(specialBtn); special.addView(textRasterBtn)
+        addView(special)
         textRasterBtn.visibility = View.GONE
-        ops4.addView(textRasterBtn)
+    }
+
+    /** 작은 둥근 아이콘 버튼 (bg=0 이면 바탕 없음) */
+    private fun smallIcon(res: Int, desc: String, bg: Int = C_FILL, tint: Int = C_TEXT, f: () -> Unit): android.widget.ImageButton =
+        context.iconButton(res, desc, 40) { f() }.apply {
+            setImageDrawable(context.iconDrawable(res, tint))
+            if (bg != 0) background = ripple(ovalBg(bg), null)
+            (layoutParams as LayoutParams).setMargins(context.dp(3), 0, context.dp(3), 0)
+        }
+
+    private fun moreMenu() {
+        val act = context as? android.app.Activity
+        val I = GlassMenu::Item
+        GlassMenu.show(moreBtn, listOf(
+            I(R.drawable.ic_edit, "이름 바꾸기", false, false) { rename() },
+            I(R.drawable.ic_eraser_all, "비우기", false, false) { cv.clearLayer() },
+            I(R.drawable.ic_mirror_layer, "좌우 뒤집기", false, false) { cv.flipLayerContent(true) },
+            I(R.drawable.ic_vec, "+ 벡터 레이어", false, false) { cv.addVectorLayer() },
+            I(R.drawable.ic_adjust, "+ 조정 레이어", false, false) { act?.let { FilterUi.newAdjustmentLayer(it, cv) } },
+            I(R.drawable.ic_folder, "+ 폴더", false, false) { cv.addFolder() },
+            I(R.drawable.ic_folder_in, "폴더에 넣기", false, false) { cv.moveIntoFolder() },
+            I(R.drawable.ic_folder_out, "폴더에서 빼기", false, false) { cv.moveOutOfFolder() },
+            I(R.drawable.ic_merge, "폴더 합치기", false, false) { cv.mergeFolder() },
+        ), title = cv.doc.current.name, gravity = Gravity.START)
     }
 
     fun refresh() {
@@ -132,6 +164,7 @@ class LayersPanel(context: Context, private val cv: CanvasView) : LinearLayout(c
         opacity.progress = (cur.opacity * 100).toInt()
         opacityLabel.text = "불투명도 ${(cur.opacity * 100).toInt()}%"
         blendBtn.text = Blends.label(cur.blend)
+        blendValue.text = Blends.label(cur.blend) + "  ›"
         alphaLock.isChecked = cur.alphaLock
         clipping.isChecked = cur.clipping
         specialBtn.visibility = if (cur.isAdjust || cur.isVector || cur.isText) View.VISIBLE else View.GONE
@@ -148,56 +181,69 @@ class LayersPanel(context: Context, private val cv: CanvasView) : LinearLayout(c
 
     private fun row(l: Layer, selected: Boolean): View {
         val r = context.hbox()
-        r.setPadding(context.dp(4), context.dp(4), context.dp(4), context.dp(4))
-        r.background = roundBg(if (selected) 0xFF2F4F86.toInt() else 0xFF2A2B30.toInt(), context.dp(6).toFloat())
+        r.setPadding(context.dp(8), context.dp(6), context.dp(6), context.dp(6))
+        r.background = if (selected) ripple(roundBg(C_ACTIVE, context.dp(16).toFloat()), null)
+            else ripple(null, roundBg(0xFFFFFFFF.toInt(), context.dp(16).toFloat()))
         val lp = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
-        lp.bottomMargin = context.dp(4)
+        lp.bottomMargin = context.dp(2)
         r.layoutParams = lp
+        val sub = if (selected) 0xFFD6E8FF.toInt() else C_TEXT2
 
-        if (l.parent != null) r.addView(View(context), LayoutParams(context.dp(18), 1))
-        if (l.clipping) r.addView(context.label("↳", 16f).apply { setPadding(0, 0, context.dp(4), 0) })
+        if (l.parent != null) r.addView(View(context), LayoutParams(context.dp(16), 1))
+        if (l.clipping) r.addView(ImageView(context).apply { setImageDrawable(context.iconDrawable(R.drawable.ic_clip, 0xFF64D2FF.toInt())) },
+            LayoutParams(context.dp(20), context.dp(20)).apply { rightMargin = context.dp(4) })
 
-        if (l.isAdjust || l.isFolder) {
-            val badge = TextView(context).apply {
-                text = if (l.isFolder) (if (l.collapsed) "📁▸" else "📂▾") else "◐"
-                textSize = if (l.isFolder) 18f else 26f; gravity = Gravity.CENTER; setTextColor(C_TEXT)
-                if (l.isFolder) setOnClickListener { cv.toggleFolderCollapsed(l) }
-                background = roundBg(0xFF444650.toInt(), context.dp(4).toFloat())
+        if (l.isFolder) {
+            val chev = ImageView(context).apply {
+                setImageDrawable(context.iconDrawable(if (l.collapsed) R.drawable.ic_chev_r else R.drawable.ic_chev_d, sub))
+                contentDescription = if (l.collapsed) "폴더 펼치기" else "폴더 접기"
+                setOnClickListener { cv.toggleFolderCollapsed(l) }
+                scaleType = ImageView.ScaleType.CENTER
             }
-            r.addView(badge, LayoutParams(context.dp(56), context.dp(56)))
+            r.addView(chev, LayoutParams(context.dp(28), context.dp(40)))
+            r.addView(ImageView(context).apply { setImageDrawable(context.iconDrawable(R.drawable.ic_folder, C_FOLDER)); scaleType = ImageView.ScaleType.CENTER },
+                LayoutParams(context.dp(32), context.dp(40)))
+        } else if (l.isAdjust) {
+            r.addView(ImageView(context).apply {
+                setImageDrawable(context.iconDrawable(R.drawable.ic_adjust)); scaleType = ImageView.ScaleType.CENTER
+                background = roundBg(C_FILL, context.dp(8).toFloat())
+            }, LayoutParams(context.dp(52), context.dp(40)))
         } else {
             val iv = ImageView(context)
-            iv.scaleType = ImageView.ScaleType.FIT_CENTER
+            iv.scaleType = ImageView.ScaleType.CENTER_CROP
             iv.setImageBitmap(withChecker(cv.layerThumb(l, context.dp(56))))
-            r.addView(iv, LayoutParams(context.dp(56), context.dp(56)))
+            iv.background = roundBg(0xFFFFFFFF.toInt(), context.dp(8).toFloat())
+            iv.outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
+            iv.clipToOutline = true
+            r.addView(iv, LayoutParams(context.dp(52), context.dp(40)))
         }
 
-        val texts = context.vbox(6)
+        val texts = context.vbox(10)
         texts.addView(TextView(context).apply {
-            text = l.name; setTextColor(C_TEXT); textSize = 13f; maxLines = 1
+            text = l.name; setTextColor(C_TEXT); textSize = 14f; maxLines = 1
+            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
         })
         texts.addView(TextView(context).apply {
             val kind = when {
                 l.isFolder -> "폴더 · ${cv.childrenOf(l).size}개 · "
                 l.isAdjust -> "조정: ${l.adjust?.type?.label} · "
-                l.isVector -> "✒ 벡터 · "
-                l.isText -> "T 텍스트 · "
+                l.isVector -> "벡터 · "
+                l.isText -> "텍스트 · "
                 else -> ""
             }
-            text = kind + "${Blends.label(l.blend)} · ${(l.opacity * 100).toInt()}%" + (if (l.alphaLock) " · 잠금" else "")
-            setTextColor(0xFFAAAAAA.toInt()); textSize = 11f
+            text = kind + "${Blends.label(l.blend)} · ${(l.opacity * 100).toInt()}%" + (if (l.alphaLock) " · 잠금" else "") + (if (l.clipping) " · 클리핑" else "")
+            setTextColor(sub); textSize = 12f; maxLines = 1
         })
         r.addView(texts, LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
 
-        val eye = TextView(context)
-        eye.text = if (l.visible) "👁" else "—"
-        eye.textSize = 18f
-        eye.gravity = Gravity.CENTER
-        eye.setTextColor(C_TEXT)
+        val eye = ImageView(context)
+        eye.setImageDrawable(context.iconDrawable(if (l.visible) R.drawable.ic_eye else R.drawable.ic_eye_off, if (l.visible) (if (selected) C_TEXT else C_TEXT2) else C_DISABLED))
+        eye.scaleType = ImageView.ScaleType.CENTER
+        eye.contentDescription = if (l.visible) "숨기기" else "보이기"
         eye.setOnClickListener {
             cv.commitProps(l, l.props(), l.props().copy(visible = !l.visible))
         }
-        r.addView(eye, LayoutParams(context.dp(40), context.dp(48)))
+        r.addView(eye, LayoutParams(context.dp(40), context.dp(44)))
 
         r.setOnClickListener { cv.selectLayer(l) }
         if (l.isAdjust) r.setOnLongClickListener {

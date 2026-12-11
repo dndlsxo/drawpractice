@@ -179,7 +179,7 @@ object ColorDialog {
         // 최근 색
         val recent = prefs.recentColors()
         if (recent.isNotEmpty()) {
-            root.addView(context.label("최근 사용한 색", 12f, 0xFFAAAAAA.toInt()))
+            root.addView(context.label("최근 사용한 색", 12f, C_TEXT2))
             val g = swatchGrid(context, recent, 8) { setCurrent(it) }
             root.addView(g)
         }
@@ -257,7 +257,7 @@ object ColorDialog {
             }
         })
         root.addView(btns)
-        root.addView(context.label("색을 길게 누르면 팔레트에서 빠져요", 11f, 0xFF999999.toInt()))
+        root.addView(context.label("색을 길게 누르면 팔레트에서 빠져요", 11f, C_TEXT2))
 
         val scroll = ScrollView(context)
         scroll.addView(root)

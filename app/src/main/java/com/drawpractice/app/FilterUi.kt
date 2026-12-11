@@ -275,7 +275,7 @@ object FilterUi {
                 cvw.onChange = { cvw.store(p); onChange() }
                 channelRadio({ cvw.channel = it }, "rgb")
                 box.addView(cvw)
-                box.addView(act.label("빈 곳을 누르면 점이 생기고, 점을 위·아래 밖으로 끌어내면 지워져요.", 11f, 0xFF999999.toInt()))
+                box.addView(act.label("빈 곳을 누르면 점이 생기고, 점을 위·아래 밖으로 끌어내면 지워져요.", 11f, C_TEXT2))
                 box.addView(act.toolButton("이 채널 초기화") { cvw.resetChannel() })
             }
             AdjType.LEVELS -> {
@@ -316,7 +316,7 @@ object FilterUi {
                     if (bar.stops.size > 2) { bar.stops.removeAt(bar.sel); bar.sel = 0; bar.invalidate(); sync() }
                 })
                 box.addView(ops)
-                box.addView(act.label("어두운 곳 → 왼쪽 색, 밝은 곳 → 오른쪽 색으로 바뀌어요.", 11f, 0xFF999999.toInt()))
+                box.addView(act.label("어두운 곳 → 왼쪽 색, 밝은 곳 → 오른쪽 색으로 바뀌어요.", 11f, C_TEXT2))
             }
             AdjType.REPLACE_COLOR -> {
                 fun swatchRow(title: String, key: String) {
@@ -337,7 +337,7 @@ object FilterUi {
                 swatchRow("새 색", "to")
                 act.seekRow(box, "허용 범위", 100, p.optInt("tolerance", 30), { "$it" }) { p.put("tolerance", it); onChange() }
                 act.seekRow(box, "경계 부드럽게", 100, p.optInt("soft", 30), { "$it" }) { p.put("soft", it); onChange() }
-                box.addView(act.label("같은 색 계열의 밝은·어두운 부분까지 함께, 명암은 그대로 두고 색만 바꿔요. 스포이드로 집은 색을 '현재 색'으로 넣으면 편해요.", 11f, 0xFF999999.toInt()))
+                box.addView(act.label("같은 색 계열의 밝은·어두운 부분까지 함께, 명암은 그대로 두고 색만 바꿔요. 스포이드로 집은 색을 '현재 색'으로 넣으면 편해요.", 11f, C_TEXT2))
             }
             AdjType.HSL -> {
                 act.seekRow(box, "색조", 360, p.optInt("hue", 0) + 180, { "${it - 180}°" }) { p.put("hue", it - 180); onChange() }
@@ -437,7 +437,7 @@ object FilterUi {
         swB.setOnClickListener { ColorDialog.show(act, colorB) { c -> colorB = c; swB.background = roundBg(c, act.dp(6).toFloat(), act.dp(1), Color.WHITE); update() } }
         row.addView(act.toolButton("다른 모양") { seed++; update() })
         box.addView(row)
-        box.addView(act.label(if (layer.alphaLock) "알파 잠금이 켜져 있어서 그려진 부분에만 구름이 들어가요." else "현재 레이어 전체가 구름으로 채워져요. 그린 부분에만 넣으려면 알파 잠금을 켜세요.", 11f, 0xFF999999.toInt()))
+        box.addView(act.label(if (layer.alphaLock) "알파 잠금이 켜져 있어서 그려진 부분에만 구름이 들어가요." else "현재 레이어 전체가 구름으로 채워져요. 그린 부분에만 넣으려면 알파 잠금을 켜세요.", 11f, C_TEXT2))
         update()
         var done = false
         val dlg = sideDialog(act, AlertDialog.Builder(act).setTitle("필터: 구름").setView(box)

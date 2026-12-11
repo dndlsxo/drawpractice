@@ -21,8 +21,8 @@ class AnimBar(private val act: Activity, private val cv: CanvasView, private val
 
     init {
         orientation = VERTICAL
-        setBackgroundColor(C_BAR)
-        setPadding(act.dp(4), act.dp(2), act.dp(4), act.dp(2))
+        glass(22)
+        setPadding(act.dp(10), act.dp(6), act.dp(10), act.dp(6))
         val row = act.hbox()
         row.addView(playBtn)
         row.addView(act.toolButton("◀") { step(-1) })
@@ -53,7 +53,7 @@ class AnimBar(private val act: Activity, private val cv: CanvasView, private val
             cell.addView(iv, FrameLayout.LayoutParams(act.dp(64), act.dp(64), Gravity.CENTER))
             val num = TextView(act).apply { text = "${i + 1}"; textSize = 10f; setTextColor(0xFF000000.toInt()); setPadding(4, 0, 4, 0); setBackgroundColor(0xAAFFFFFF.toInt()) }
             cell.addView(num, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.START))
-            cell.background = roundBg(if (i == cur) C_ACTIVE else 0xFF2A2B30.toInt(), act.dp(6).toFloat())
+            cell.background = roundBg(if (i == cur) C_ACTIVE else C_ROW, act.dp(6).toFloat())
             cell.setPadding(act.dp(3), act.dp(3), act.dp(3), act.dp(3))
             cell.setOnClickListener { if (!cv.playing) { cv.selectLayer(f); onChanged() } }
             val lp = LayoutParams(act.dp(70), act.dp(70)); lp.rightMargin = act.dp(4)
@@ -88,7 +88,7 @@ class AnimBar(private val act: Activity, private val cv: CanvasView, private val
         act.seekRow(box, "어니언 스킨 진하기", 100, (a.onionOpacity * 100).toInt(), { "$it%" }) { a.onionOpacity = it / 100f; cv.recompositeAll() }
         act.checkRow(box, "맨 아래 레이어를 배경으로 (모든 프레임에 깔림)", a.bgLayer) { a.bgLayer = it; cv.recompositeAll() }
         act.checkRow(box, "반복 재생", a.loop) { a.loop = it }
-        box.addView(act.label("빨간 잔상 = 앞 프레임, 초록 잔상 = 뒤 프레임", 11f, 0xFF999999.toInt()))
+        box.addView(act.label("빨간 잔상 = 앞 프레임, 초록 잔상 = 뒤 프레임", 11f, C_TEXT2))
         AlertDialog.Builder(act).setTitle("애니메이션 설정").setView(box)
             .setPositiveButton("닫기", null)
             .setOnDismissListener { onChanged() }

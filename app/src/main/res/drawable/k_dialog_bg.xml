@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 대화상자: 둥근 유리판 느낌 -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:insetLeft="16dp" android:insetRight="16dp" android:insetTop="24dp" android:insetBottom="24dp">
+    <shape android:shape="rectangle">
+        <corners android:radius="28dp"/>
+        <solid android:color="#F02C2C30"/>
+        <stroke android:width="1dp" android:color="#29FFFFFF"/>
+    </shape>
+</inset>

@@ -198,7 +198,7 @@ object TextUi {
         osw.setOnClickListener { ColorDialog.show(act, outlineColor, "외곽선 색") { c -> outlineColor = c; osw.background = roundBg(c, act.dp(6).toFloat(), act.dp(1), Color.WHITE) } }
         box.addView(colorRow)
         act.seekRow(box, "외곽선 두께", 40, outline.toInt(), { if (it == 0) "없음" else "${it}px" }) { outline = it.toFloat() }
-        box.addView(act.label("만든 뒤에는 변형 도구로 위치·크기·회전을 바꿀 수 있고, 레이어 창의 '텍스트 편집'으로 글자를 고칠 수 있어요.", 11f, 0xFF999999.toInt()))
+        box.addView(act.label("만든 뒤에는 변형 도구로 위치·크기·회전을 바꿀 수 있고, 레이어 창의 '텍스트 편집'으로 글자를 고칠 수 있어요.", 11f, C_TEXT2))
         val sv = ScrollView(act); sv.addView(box)
         AlertDialog.Builder(act).setTitle(if (initial == null) "텍스트 넣기" else "텍스트 편집").setView(sv)
             .setPositiveButton("확인") { _, _ ->

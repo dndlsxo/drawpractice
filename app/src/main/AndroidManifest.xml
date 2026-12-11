@@ -9,7 +9,7 @@
         android:label="끄적"
         android:largeHeap="true"
         android:hardwareAccelerated="true"
-        android:theme="@android:style/Theme.Material.NoActionBar">
+        android:theme="@style/Kkeujeok">
 
         <activity
             android:name=".MainActivity"

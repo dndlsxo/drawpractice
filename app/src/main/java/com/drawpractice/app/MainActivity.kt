@@ -44,35 +44,44 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         val root = LinearLayout(this)
         root.orientation = LinearLayout.VERTICAL
-        root.setBackgroundColor(0xFF18181B.toInt())
+        root.setBackgroundColor(C_BG)
 
+        // 머리: 손글씨 '끄적' + 큰 제목 '갤러리' / 오른쪽: 새 폴더 + 새 그림
         val header = hbox()
-        header.setPadding(dp(16), dp(10), dp(12), dp(6))
-        header.addView(label(APP_NAME, 22f), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        val newBtn = toolButton("+ 새 그림") { newCanvasDialog() }
-        newBtn.setActive(true)
-        header.addView(newBtn)
+        header.gravity = Gravity.BOTTOM
+        header.setPadding(dp(32), dp(24), dp(28), dp(12))
+        val titles = vbox(0)
+        titles.addView(label(APP_NAME, 30f, 0xFF64D2FF.toInt()).apply { typeface = logoTypeface(); includeFontPadding = false })
+        titles.addView(label("갤러리", 34f).apply { typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD); setPadding(0, dp(2), 0, 0) })
+        header.addView(titles, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        val pill = glassBox()
+        pill.addView(iconButton(R.drawable.ic_folder, "새 폴더") { newFolder() })
+        header.addView(pill, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(10); bottomMargin = dp(4) })
+        val newBtn = primaryButton("새 그림", R.drawable.ic_plus) { newCanvasDialog() }
+        newBtn.contentDescription = "새 그림"
+        header.addView(newBtn, (newBtn.layoutParams as LinearLayout.LayoutParams).apply { bottomMargin = dp(4) })
         root.addView(header)
 
         chips = hbox()
-        chips.setPadding(dp(10), 0, dp(10), dp(6))
+        chips.setPadding(dp(28), dp(4), dp(28), dp(10))
         val chipScroll = HorizontalScrollView(this)
         chipScroll.isHorizontalScrollBarEnabled = false
         chipScroll.addView(chips)
         root.addView(chipScroll)
 
-        emptyText = label("", 15f, 0xFF999999.toInt())
+        emptyText = label("", 15f, C_TEXT2)
         emptyText.gravity = Gravity.CENTER
         emptyText.setPadding(dp(20), dp(40), dp(20), dp(10))
         root.addView(emptyText)
 
         grid = GridView(this)
         grid.numColumns = GridView.AUTO_FIT
-        grid.columnWidth = dp(170)
-        grid.horizontalSpacing = dp(10)
-        grid.verticalSpacing = dp(12)
+        grid.columnWidth = dp(240)
+        grid.horizontalSpacing = dp(24)
+        grid.verticalSpacing = dp(24)
         grid.stretchMode = GridView.STRETCH_COLUMN_WIDTH
-        grid.setPadding(dp(12), dp(4), dp(12), dp(12))
+        grid.selector = android.graphics.drawable.ColorDrawable(0)
+        grid.setPadding(dp(32), dp(8), dp(32), dp(32))
         grid.clipToPadding = false
         grid.adapter = adapter
         grid.setOnItemClickListener { _, _, pos, _ ->
@@ -116,33 +125,43 @@ class MainActivity : Activity() {
         emptyText.visibility = if (items.isEmpty()) View.VISIBLE else View.GONE
         emptyText.text = when (filter) {
             FILTER_TRASH -> "휴지통이 비어 있어요\n지운 그림은 30일 동안 여기 남아요"
-            else -> "아직 그림이 없어요\n오른쪽 위 '+ 새 그림'으로 시작하세요"
+            else -> "아직 그림이 없어요\n오른쪽 위 '새 그림'으로 시작하세요"
         }
         adapter.notifyDataSetChanged()
     }
 
     private fun buildChips() {
         chips.removeAllViews()
-        fun chip(text: String, key: String, onLong: (() -> Unit)? = null) {
+        fun chip(text: String, key: String, icon: Int = 0, onLong: (() -> Unit)? = null) {
+            val on = filter == key
             val b = toolButton(text) { filter = key; reload() }
-            b.setActive(filter == key)
+            b.background = ripple(roundBg(if (on) C_TEXT else C_FILL, dp(18).toFloat()), null)
+            b.setTextColor(if (on) C_BG else 0xFFEBEBF5.toInt())
+            if (on) b.typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+            if (icon != 0) {
+                b.setCompoundDrawablesRelativeWithIntrinsicBounds(iconDrawable(icon, if (on) C_BG else 0xFFEBEBF5.toInt()).apply { setBounds(0, 0, dp(18), dp(18)) }, null, null, null)
+                b.compoundDrawablePadding = dp(6)
+            }
+            (b.layoutParams as LinearLayout.LayoutParams).setMargins(0, 0, dp(8), 0)
             if (onLong != null) b.setOnLongClickListener { onLong(); true }
             chips.addView(b)
         }
-        chip("전체", FILTER_ALL)
-        for (f in ProjectStore.folders(this)) chip("📁 $f", f) { folderMenu(f) }
-        chip("🗑 휴지통", FILTER_TRASH)
-        chips.addView(toolButton("+ 폴더") {
-            ColorDialog.askText(this, "새 폴더 이름", "폴더") { name ->
-                val list = ProjectStore.folders(this)
-                if (!list.contains(name)) { list.add(name); ProjectStore.saveFolders(this, list) }
-                reload()
-            }
-        })
+        val all = ProjectStore.list(this).filter { !it.trashed }
+        chip("전체 ${all.size}", FILTER_ALL)
+        for (f in ProjectStore.folders(this)) chip(f, f, R.drawable.ic_folder) { folderMenu(f) }
+        chip("휴지통", FILTER_TRASH, R.drawable.ic_trash)
+    }
+
+    private fun newFolder() {
+        ColorDialog.askText(this, "새 폴더 이름", "폴더") { name ->
+            val list = ProjectStore.folders(this)
+            if (!list.contains(name)) { list.add(name); ProjectStore.saveFolders(this, list) }
+            reload()
+        }
     }
 
     private fun folderMenu(f: String) {
-        AlertDialog.Builder(this).setTitle("📁 $f").setItems(arrayOf("이름 바꾸기", "폴더 삭제 (그림은 남음)")) { _, w ->
+        AlertDialog.Builder(this).setTitle(f).setItems(arrayOf("이름 바꾸기", "폴더 삭제 (그림은 남음)")) { _, w ->
             val list = ProjectStore.folders(this)
             when (w) {
                 0 -> ColorDialog.askText(this, "폴더 이름", f) { name ->
@@ -301,14 +320,17 @@ class MainActivity : Activity() {
             val cell = (convertView as? LinearLayout) ?: run {
                 val c = LinearLayout(this@MainActivity)
                 c.orientation = LinearLayout.VERTICAL
-                c.background = roundBg(0xFF26262B.toInt(), dp(10).toFloat())
-                c.setPadding(dp(6), dp(6), dp(6), dp(8))
                 val iv = ImageView(this@MainActivity)
-                iv.scaleType = ImageView.ScaleType.FIT_CENTER
-                iv.setBackgroundColor(0xFF111114.toInt())
-                c.addView(iv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(150)))
-                c.addView(label("", 14f).apply { setPadding(dp(2), dp(6), 0, 0); maxLines = 1 })
-                c.addView(label("", 11f, 0xFF8A8A90.toInt()).apply { setPadding(dp(2), 0, 0, 0) })
+                iv.scaleType = ImageView.ScaleType.CENTER_CROP
+                iv.background = roundBg(0xFF2C2C30.toInt(), dp(18).toFloat())
+                iv.outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
+                iv.clipToOutline = true
+                c.addView(iv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(180)))
+                c.addView(label("", 15f).apply {
+                    setPadding(dp(2), dp(10), 0, 0); maxLines = 1
+                    typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+                })
+                c.addView(label("", 12f, C_TEXT2).apply { setPadding(dp(2), dp(2), 0, 0); maxLines = 1 })
                 c
             }
             val iv = cell.getChildAt(0) as ImageView
@@ -320,7 +342,7 @@ class MainActivity : Activity() {
             }
             if (thumb != null) iv.setImageBitmap(thumb) else iv.setImageDrawable(null)
             name.text = m.name
-            val folder = if (m.folder.isNotEmpty() && filter == FILTER_ALL) " · 📁${m.folder}" else ""
+            val folder = if (m.folder.isNotEmpty() && filter == FILTER_ALL) " · ${m.folder}" else ""
             info.text = "${m.width}×${m.height} · ${dateFmt.format(Date(m.modified))}$folder"
             return cell
         }

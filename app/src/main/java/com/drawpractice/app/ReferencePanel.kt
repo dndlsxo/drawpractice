@@ -78,7 +78,7 @@ class ReferencePanel(context: Context, private val onPickImages: () -> Unit, pri
 
     init {
         orientation = VERTICAL
-        background = roundBg(0xF0202024.toInt(), context.dp(10).toFloat(), context.dp(1), 0x55FFFFFF)
+        glass(24)
         setPadding(context.dp(6), context.dp(4), context.dp(6), context.dp(6))
         isClickable = true
 
