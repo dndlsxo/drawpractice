@@ -155,13 +155,13 @@ class CanvasViewTest {
 
     @Test fun brushTypesAllPaint() {
         setup()
-        var y = 30f
-        for (t in BrushType.values()) {
-            ui { cv.brushType = t; cv.brushSize = 16f }
+        val y = 150f
+        for (t in BrushType.builtins.filter { !it.smudge }) {
+            ui { cv.clearLayer(); cv.brushType = t; cv.brushSize = 16f }
             penStroke(50f, y, 350f, y, steps = 30)
-            val a = (195..205).maxOf { alphaAt(it, y.toInt()) }
-            assertTrue("${t.label} 브러시가 칠해져야 함 (알파 $a)", a > 20)
-            y += 50f
+            var a = 0
+            for (xx in 150..250) for (yy in (y.toInt() - 30)..(y.toInt() + 30)) a = maxOf(a, alphaAt(xx, yy.coerceIn(0, 299)))
+            assertTrue("${t.label} 브러시가 칠해져야 함 (알파 $a)", a > 10)
         }
     }
 

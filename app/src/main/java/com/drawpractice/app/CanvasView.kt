@@ -1336,6 +1336,7 @@ class CanvasView(context: Context) : View(context) {
 
     fun addLayer() {
         val l = Layer.blank(doc.width, doc.height, doc.nextLayerName())
+        l.parent = doc.current.let { if (it.isFolder) null else it.parent }
         val idx = doc.currentIndex + 1
         insertLayerRaw(idx, l)
         pushAndRefresh(AddLayerEdit(l, idx))
@@ -1362,6 +1363,8 @@ class CanvasView(context: Context) : View(context) {
         l.apply(src.props().copy(name = src.name + " 복사"))
         l.adjust = src.adjust?.copy()
         l.vector = src.vector?.toMutableList()
+        l.text = src.text
+        l.parent = src.parent
         val idx = doc.currentIndex + 1
         insertLayerRaw(idx, l)
         pushAndRefresh(AddLayerEdit(l, idx))
@@ -1534,6 +1537,7 @@ class CanvasView(context: Context) : View(context) {
     fun addVectorLayer() {
         val l = Layer.blank(doc.width, doc.height, "벡터 " + doc.nextLayerName().removePrefix("레이어 "))
         l.vector = mutableListOf()
+        l.parent = doc.current.let { if (it.isFolder) null else it.parent }
         val idx = doc.currentIndex + 1
         insertLayerRaw(idx, l)
         pushAndRefresh(AddLayerEdit(l, idx))
@@ -1730,6 +1734,7 @@ class CanvasView(context: Context) : View(context) {
         b.eraseColor(0)
         val l = Layer(b, adj.type.label)
         l.adjust = adj
+        l.parent = doc.current.let { if (it.isFolder) null else it.parent }
         val idx = doc.currentIndex + 1
         insertLayerRaw(idx, l)
         pushAndRefresh(AddLayerEdit(l, idx))

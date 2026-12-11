@@ -206,6 +206,37 @@ step "14-5. 키보드 단축키 설정"
 tap_text "⋮"; tap_text "키보드 단축키 설정"; sleep 1; shot 40_shortcuts
 tap_text "닫기"
 
+step "14-6. 브러시 고르기 창 + 편집기"
+tap_text "✎ 브러시"; tap_text "✎ 브러시"; sleep 2; shot 41_brush_picker
+tap_text "페인트"; sleep 1; shot 42_brush_paint
+tap_text "효과·스탬프"; sleep 1; shot 43_brush_fx
+tap_text "반짝이"; sleep 1
+adb shell input stylus swipe $((CX - H / 3)) $((CY + H / 3)) $((CX + H / 3)) $((CY + H / 3)) 600
+shot 44_sparkle_drawn
+tap_text "✎ 브러시"; tap_text "지금 브러시 편집"; sleep 2; shot 45_brush_editor
+tap_text "취소"
+
+step "14-7. 선택 → 변형"
+tap_text "⬚ 선택"
+adb shell input stylus swipe $((CX - H / 4)) $((CY - H / 4)) $((CX + H / 4)) $((CY + H / 4)) 400
+sleep 1; shot 46_selection
+tap_text "변형"; sleep 2; shot 47_transform
+adb shell input stylus swipe $CX $CY $((CX + H / 4)) $((CY - H / 8)) 500
+sleep 1; shot 48_transform_moved
+tap_text "✓ 적용"; sleep 1
+tap_text "해제"
+
+step "14-8. 텍스트"
+tap_text "T 텍스트"
+adb shell input stylus tap $((CX - H / 3)) $((CY - H / 3)); sleep 2; shot 49_text_dialog
+adb shell input text "Hello"; sleep 1
+tap_text "확인"; sleep 2; shot 50_text_added
+
+step "14-9. 레이어 폴더"
+tap_text "☰ 레이어"; tap_text "+ 폴더"; sleep 1; shot 51_folder
+tap_text "☰ 레이어"
+tap_text "✎ 브러시"
+
 step "15. 갤러리로 돌아가기 (자동 저장)"
 tap_text "◀ 갤러리"; sleep 4; shot 24_gallery_saved
 
