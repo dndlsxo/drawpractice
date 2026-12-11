@@ -95,7 +95,7 @@ adb shell am start -W -n $PKG/.MainActivity | tee -a "$LOG"
 sleep 3; shot 01_gallery_empty
 
 step "2. 새 그림 만들기"
-tap_text "+ 새 그림"; shot 02_new_dialog
+tap_text "새 그림"; shot 02_new_dialog
 tap_text "만들기"; sleep 4
 tap_text "Got it" || true
 shot 03_editor_empty
@@ -116,109 +116,110 @@ shot 04_drawn
 step "4. 손가락 한 개로는 그려지지 않고 화면만 이동해야 함"
 adb shell input touchscreen swipe $((CX + 200)) $((CY)) $((CX + 350)) $((CY + 60)) 400
 shot 05_after_finger_pan
-tap_text "⤢ 맞춤"; shot 06_fit
+tap_text "더 보기"; shot 06a_more_menu
+tap_text "화면 맞춤"; shot 06_fit
 
 step "5. 레이어 창"
-tap_text "☰ 레이어"; shot 07_layers
-tap_text "+ 추가"; shot 08_layer_added
-tap_text "표준" && shot 09_blend_dialog && adb shell input keyevent BACK
-tap_text "☰ 레이어"
+tap_text "레이어"; shot 07_layers
+tap_text "레이어 추가"; shot 08_layer_added
+tap_text "합성 모드" && shot 09_blend_dialog && adb shell input keyevent BACK
+tap_text "레이어"
 
 step "6. 색 선택 창"
-tap_text "현재 색"; shot 10_color_dialog
+tap_text "색"; shot 10_color_dialog
 tap_text "확인"
 
 step "7. 브러시 설정 (선택된 브러시를 한 번 더)"
-tap_text "✎ 브러시"; shot 11_brush_settings
+tap_text "브러시"; shot 11_brush_settings
 tap_text "닫기"
 
 step "8. 채우기 도구로 원 안 채우기"
-tap_text "▨ 채우기"
+tap_text "도구"; shot 11a_tool_grid; tap_text "채우기"
 adb shell input stylus tap $CX $((CY + R / 2))
 shot 12_filled
 
 step "9. 실행 취소 / 다시 실행 버튼"
-tap_text "↶ 취소"; shot 13_undo
-tap_text "↷ 다시"; shot 14_redo
+tap_text "되돌리기"; shot 13_undo
+tap_text "다시 하기"; shot 14_redo
 
 step "10. 대칭 자 / 도형 / 올가미"
-tap_text "✳ 대칭 자"; shot 15_symmetry_dialog
+tap_text "도구"; tap_text "대칭 자"; shot 15_symmetry_dialog
 tap_text "좌우 대칭"; tap_text "닫기"
-tap_text "✎ 브러시"
+tap_text "브러시"
 adb shell input stylus swipe $((CX - H / 3)) $((CY - H / 3)) $((CX - H / 4)) $((CY - H / 5)) 400
 shot 16_symmetry_drawn
-tap_text "✳ 대칭 자"; tap_text "없음"; tap_text "닫기"
-tap_text "▭ 도형"
+tap_text "도구"; tap_text "대칭 자"; tap_text "없음"; tap_text "닫기"
+tap_text "도구"; tap_text "도형"
 adb shell input stylus swipe $((CX + H / 3)) $((CY - H / 3)) $((CX + H / 2)) $((CY - H / 5)) 400
-tap_text "◌ 올가미 칠"
+tap_text "도구"; tap_text "올가미 칠"
 adb shell input stylus swipe $((CX - H / 2)) $((CY + H / 3)) $((CX - H / 3)) $((CY + H / 3)) 300
 shot 17_shape_lasso
 
 step "11. 참고·타이머 창"
-tap_text "참고·타이머"; shot 18_reference
+tap_text "도구"; tap_text "참고·타이머"; shot 18_reference
 tap_text "1분" && shot 19_interval && adb shell input keyevent BACK
 tap_text "✕"
 
 step "12. 좌우 반전 보기"
-tap_text "⇋ 반전"; shot 20_flipped
-tap_text "⇋ 반전"
+tap_text "좌우 반전"; shot 20_flipped
+tap_text "좌우 반전"
 
 step "13. 메뉴 / 사용법"
-tap_text "⋮"; shot 21_menu
+tap_text "더 보기"; shot 21_menu
 tap_text "제스처·단축키 안내"; shot 22_help
 tap_text "확인"
 
 step "14. 내보내기"
-tap_text "내보내기"; tap_text "PNG로 갤러리에 저장 (배경 포함)"; sleep 3; shot 23_exported
+tap_text "더 보기"; tap_text "내보내기"; tap_text "PNG로 갤러리에 저장 (배경 포함)"; sleep 3; shot 23_exported
 adb shell ls "/sdcard/Pictures/끄적/" | tee -a "$LOG"
 
 step "14-1. 필터: 톤 커브 (미리보기 후 적용)"
-tap_text "필터"; shot 30_filter_menu
+tap_text "도구"; tap_text "필터"; shot 30_filter_menu
 tap_text "톤 커브"; sleep 2; shot 31_curves
 tap_text "적용"; sleep 2
 
 step "14-2. 필터: 그라데이션 맵 → 조정 레이어로"
-tap_text "필터"; tap_text "그라데이션 맵"; sleep 1
+tap_text "도구"; tap_text "필터"; tap_text "그라데이션 맵"; sleep 1
 tap_text "노을"; sleep 2; shot 32_gradient_map
 tap_text "조정 레이어로"; sleep 2
-tap_text "☰ 레이어"; shot 33_adjust_layer_panel
+tap_text "레이어"; shot 33_adjust_layer_panel
 
 step "14-3. 벡터 레이어 + 벡터 편집"
-tap_text "+ 벡터"; tap_text "☰ 레이어"
-tap_text "✎ 브러시"
+tap_text "레이어 더 보기"; tap_text "+ 벡터 레이어"; tap_text "레이어"
+tap_text "브러시"
 adb shell input stylus swipe $((CX - H / 3)) $((CY - H / 3)) $((CX + H / 3)) $((CY - H / 3)) 500
-tap_text "✒ 벡터 편집"
+tap_text "도구"; tap_text "벡터 편집"
 adb shell input stylus tap $CX $((CY - H / 3)); sleep 1; shot 34_vector_selected
 adb shell input stylus swipe $CX $((CY - H / 3)) $CX $((CY - H / 4)) 400; sleep 1; shot 35_vector_moved
-tap_text "✎ 브러시"
+tap_text "브러시"
 
 step "14-4. 애니메이션 모드"
-tap_text "⋮"; tap_text "애니메이션 모드 켜기 (레이어 = 프레임)"; sleep 2; shot 36_anim_mode
+tap_text "더 보기"; tap_text "애니메이션 모드 켜기 (레이어 = 프레임)"; sleep 2; shot 36_anim_mode
 tap_text "+ 프레임"; sleep 1
 adb shell input stylus swipe $((CX - 100)) $((CY + 50)) $((CX + 100)) $((CY + 80)) 300
 sleep 1; shot 37_anim_frame2_onion
 tap_text "▶ 재생"; sleep 2; shot 38_anim_playing
 tap_text "⏸ 멈춤"
 tap_text "⚙ 설정"; shot 39_anim_settings; tap_text "닫기"
-tap_text "⋮"; tap_text "애니메이션 모드 끄기"; sleep 1
+tap_text "더 보기"; tap_text "애니메이션 모드 끄기"; sleep 1
 
 step "14-5. 키보드 단축키 설정"
-tap_text "⋮"; tap_text "키보드 단축키 설정"; sleep 1; shot 40_shortcuts
+tap_text "더 보기"; tap_text "키보드 단축키 설정"; sleep 1; shot 40_shortcuts
 tap_text "닫기"
 
 step "14-6. 브러시 고르기 창 + 편집기"
-tap_text "✎ 브러시"; sleep 1; tap_text "✎ 브러시" || true; sleep 2; shot 41_brush_picker
+tap_text "브러시"; sleep 1; tap_text "브러시" || true; sleep 2; shot 41_brush_picker
 tap_text "페인트"; sleep 1; shot 42_brush_paint
 tap_text "효과·스탬프"; sleep 1; shot 43_brush_fx
 tap_text "평붓" || true
 tap_text "효과·스탬프" || true; tap_text "반짝이"; sleep 1
 adb shell input stylus swipe $((CX - H / 3)) $((CY + H / 3)) $((CX + H / 3)) $((CY + H / 3)) 600
 shot 44_sparkle_drawn
-tap_text "✎ 브러시"; tap_text "지금 브러시 편집"; sleep 2; shot 45_brush_editor
+tap_text "브러시"; tap_text "지금 브러시 편집"; sleep 2; shot 45_brush_editor
 tap_text "취소"
 
 step "14-7. 선택 → 변형"
-tap_text "⬚ 선택"
+tap_text "선택"
 adb shell input stylus swipe $((CX - H / 4)) $((CY - H / 4)) $((CX + H / 4)) $((CY + H / 4)) 400
 sleep 1; shot 46_selection
 tap_text "변형"; sleep 2; shot 47_transform
@@ -228,18 +229,18 @@ tap_text "✓ 적용"; sleep 1
 tap_text "해제"
 
 step "14-8. 텍스트"
-tap_text "T 텍스트"
+tap_text "도구"; tap_text "텍스트"
 adb shell input stylus tap $((CX - H / 3)) $((CY - H / 3)); sleep 2; shot 49_text_dialog
 adb shell input text "Hello"; sleep 1
 tap_text "확인"; sleep 2; shot 50_text_added
 
 step "14-9. 레이어 폴더"
-tap_text "☰ 레이어"; tap_text "+ 폴더"; sleep 1; shot 51_folder
-tap_text "☰ 레이어"
-tap_text "✎ 브러시"
+tap_text "레이어"; tap_text "새 폴더"; sleep 1; shot 51_folder
+tap_text "레이어"
+tap_text "브러시"
 
 step "15. 갤러리로 돌아가기 (자동 저장)"
-tap_text "◀ 갤러리"; sleep 4; shot 24_gallery_saved
+tap_text "갤러리로"; sleep 4; shot 24_gallery_saved
 
 step "16. 다시 열어서 그림이 남아 있는지"
 tap_text "D01"
