@@ -1,0 +1,88 @@
+<?xml version='1.0' encoding='UTF-8' ?>
+<testsuites tests="65" failures="0" errors="0" skipped="0" time="0.000" timestamp="2026-12-11T18:22:48" hostname="localhost">
+  <testsuite name="com.drawpractice.app.CanvasViewTest" tests="35" failures="0" errors="0" skipped="0" time="13.389" timestamp="2026-12-11T18:22:48" hostname="localhost">
+    <properties>
+      <property name="device" value="emulator-5554" />
+    </properties>
+    <testcase name="backgroundColorAndTransparentExport" classname="com.drawpractice.app.CanvasViewTest" time="0.070" />
+    <testcase name="radialSymmetry" classname="com.drawpractice.app.CanvasViewTest" time="0.153" />
+    <testcase name="shapeEllipseFilledAndLine" classname="com.drawpractice.app.CanvasViewTest" time="0.249" />
+    <testcase name="penSideButtonErases" classname="com.drawpractice.app.CanvasViewTest" time="0.269" />
+    <testcase name="shapeRectThenBucketFill" classname="com.drawpractice.app.CanvasViewTest" time="0.491" />
+    <testcase name="palmIgnoredWhilePenDraws" classname="com.drawpractice.app.CanvasViewTest" time="0.188" />
+    <testcase name="layerAddDeleteUndo" classname="com.drawpractice.app.CanvasViewTest" time="0.076" />
+    <testcase name="multiplyBlendAndOpacity" classname="com.drawpractice.app.CanvasViewTest" time="0.118" />
+    <testcase name="eyedropperPicksColor" classname="com.drawpractice.app.CanvasViewTest" time="0.109" />
+    <testcase name="fillOnSeparateLayerUsesLineArtBelow" classname="com.drawpractice.app.CanvasViewTest" time="0.102" />
+    <testcase name="brushTypesAllPaint" classname="com.drawpractice.app.CanvasViewTest" time="8.699" />
+    <testcase name="pressureChangesThickness" classname="com.drawpractice.app.CanvasViewTest" time="0.304" />
+    <testcase name="undoRedo" classname="com.drawpractice.app.CanvasViewTest" time="0.051" />
+    <testcase name="saveAndLoadRoundTrip" classname="com.drawpractice.app.CanvasViewTest" time="0.225" />
+    <testcase name="alphaLockPaintsOnlyExistingPixels" classname="com.drawpractice.app.CanvasViewTest" time="0.093" />
+    <testcase name="mirrorSymmetry" classname="com.drawpractice.app.CanvasViewTest" time="0.023" />
+    <testcase name="drawingWorksWhenViewFlipped" classname="com.drawpractice.app.CanvasViewTest" time="0.011" />
+    <testcase name="hiddenLayerNotShown" classname="com.drawpractice.app.CanvasViewTest" time="0.039" />
+    <testcase name="eraserTool" classname="com.drawpractice.app.CanvasViewTest" time="0.258" />
+    <testcase name="fingerDrawsWhenStylusOnlyOff" classname="com.drawpractice.app.CanvasViewTest" time="0.140" />
+    <testcase name="penStrokePaintsCurrentLayer" classname="com.drawpractice.app.CanvasViewTest" time="0.106" />
+    <testcase name="galleryFoldersTrashAndNames" classname="com.drawpractice.app.CanvasViewTest" time="0.015" />
+    <testcase name="moveLayerAndFlipContent" classname="com.drawpractice.app.CanvasViewTest" time="0.077" />
+    <testcase name="eraserTipErases" classname="com.drawpractice.app.CanvasViewTest" time="0.180" />
+    <testcase name="twoFingerTapUndoThreeFingerRedo" classname="com.drawpractice.app.CanvasViewTest" time="0.104" />
+    <testcase name="mergeDownAndUndo" classname="com.drawpractice.app.CanvasViewTest" time="0.241" />
+    <testcase name="bigCanvasPerformance" classname="com.drawpractice.app.CanvasViewTest" time="0.573" />
+    <testcase name="lassoFillAndErase" classname="com.drawpractice.app.CanvasViewTest" time="0.009" />
+    <testcase name="fingerPansInsteadOfDrawingWhenStylusOnly" classname="com.drawpractice.app.CanvasViewTest" time="0.022" />
+    <testcase name="clippingLayer" classname="com.drawpractice.app.CanvasViewTest" time="0.035" />
+    <testcase name="exportPngToGallery" classname="com.drawpractice.app.CanvasViewTest" time="0.086" />
+    <testcase name="noSeamsBetweenTilesWhenZoomedOut" classname="com.drawpractice.app.CanvasViewTest" time="0.211" />
+    <testcase name="opacityApplies" classname="com.drawpractice.app.CanvasViewTest" time="0.035" />
+    <testcase name="stabilizerReachesPenEnd" classname="com.drawpractice.app.CanvasViewTest" time="0.024" />
+    <testcase name="pinchZooms" classname="com.drawpractice.app.CanvasViewTest" time="0.003" />
+  </testsuite>
+  <testsuite name="com.drawpractice.app.DesignTest" tests="3" failures="0" errors="0" skipped="0" time="13.516" timestamp="2026-12-11T18:22:48" hostname="localhost">
+    <properties>
+      <property name="device" value="emulator-5554" />
+    </properties>
+    <testcase name="allIconsInflateAndDraw" classname="com.drawpractice.app.DesignTest" time="0.220" />
+    <testcase name="drawScreenHasDockAndPopupsWork" classname="com.drawpractice.app.DesignTest" time="9.973" />
+    <testcase name="galleryOpensWithNewDesign" classname="com.drawpractice.app.DesignTest" time="3.323" />
+  </testsuite>
+  <testsuite name="com.drawpractice.app.Phase2Test" tests="15" failures="0" errors="0" skipped="0" time="4.964" timestamp="2026-12-11T18:22:48" hostname="localhost">
+    <properties>
+      <property name="device" value="emulator-5554" />
+    </properties>
+    <testcase name="animationExportGifMp4Png" classname="com.drawpractice.app.Phase2Test" time="3.755" />
+    <testcase name="vectorEraserRemovesWholeStroke" classname="com.drawpractice.app.Phase2Test" time="0.031" />
+    <testcase name="levelsGradientReplaceHslBc" classname="com.drawpractice.app.Phase2Test" time="0.005" />
+    <testcase name="cloudsNoise" classname="com.drawpractice.app.Phase2Test" time="0.049" />
+    <testcase name="vectorStrokesEditable" classname="com.drawpractice.app.Phase2Test" time="0.146" />
+    <testcase name="adjustmentLayerNonDestructive" classname="com.drawpractice.app.Phase2Test" time="0.063" />
+    <testcase name="shortcutsMapping" classname="com.drawpractice.app.Phase2Test" time="0.005" />
+    <testcase name="curveLut" classname="com.drawpractice.app.Phase2Test" time="0.001" />
+    <testcase name="adjustmentLayerBlocksDrawingAndMergesDown" classname="com.drawpractice.app.Phase2Test" time="0.058" />
+    <testcase name="adjustmentAndVectorSaveLoad" classname="com.drawpractice.app.Phase2Test" time="0.351" />
+    <testcase name="vectorLayerRefusesFill" classname="com.drawpractice.app.Phase2Test" time="0.007" />
+    <testcase name="filterAppliesAndUndoes" classname="com.drawpractice.app.Phase2Test" time="0.033" />
+    <testcase name="filterCancelRestores" classname="com.drawpractice.app.Phase2Test" time="0.015" />
+    <testcase name="vectorShapeAndScaleAndRasterize" classname="com.drawpractice.app.Phase2Test" time="0.030" />
+    <testcase name="animationShowsCurrentFrameWithOnionSkin" classname="com.drawpractice.app.Phase2Test" time="0.415" />
+  </testsuite>
+  <testsuite name="com.drawpractice.app.Phase3Test" tests="12" failures="0" errors="0" skipped="0" time="1.817" timestamp="2026-12-11T18:22:48" hostname="localhost">
+    <properties>
+      <property name="device" value="emulator-5554" />
+    </properties>
+    <testcase name="manyBrushesWithEditableCustoms" classname="com.drawpractice.app.Phase3Test" time="0.351" />
+    <testcase name="selectionClipsPainting" classname="com.drawpractice.app.Phase3Test" time="0.101" />
+    <testcase name="transformWithSelectionAndHandleDrag" classname="com.drawpractice.app.Phase3Test" time="0.065" />
+    <testcase name="folderMoveBlockAndSaveLoad" classname="com.drawpractice.app.Phase3Test" time="0.056" />
+    <testcase name="importImageLayer" classname="com.drawpractice.app.Phase3Test" time="0.014" />
+    <testcase name="vectorReplayIsDeterministic" classname="com.drawpractice.app.Phase3Test" time="0.028" />
+    <testcase name="textLayerEditMoveAndSave" classname="com.drawpractice.app.Phase3Test" time="0.098" />
+    <testcase name="smudgeDragsColorAndUndoes" classname="com.drawpractice.app.Phase3Test" time="0.049" />
+    <testcase name="foldersGroupCompositeAndOps" classname="com.drawpractice.app.Phase3Test" time="0.059" />
+    <testcase name="selectionClearCopyCut" classname="com.drawpractice.app.Phase3Test" time="0.037" />
+    <testcase name="transformMoveScaleAndUndo" classname="com.drawpractice.app.Phase3Test" time="0.035" />
+    <testcase name="timelapseRecordsAndExports" classname="com.drawpractice.app.Phase3Test" time="0.924" />
+  </testsuite>
+</testsuites>

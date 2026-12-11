@@ -1,0 +1,189 @@
+== 설치
+Performing Streamed Install
+Success
+Physical size: 2560x1800
+Package com.google.android.apps.nexuslauncher new state: disabled-user
+== 1. 앱 실행 → 갤러리
+Starting: Intent { cmp=com.drawpractice.app/.MainActivity }
+Status: ok
+LaunchState: COLD
+Activity: com.drawpractice.app/.MainActivity
+TotalTime: 1546
+WaitTime: 1548
+Complete
+   shot 01_gallery_empty
+== 2. 새 그림 만들기
+   tap '새 그림' at 2390 191
+   shot 02_new_dialog
+   tap '만들기' at 1736 1283
+   !! 못 찾음: Got it
+   shot 03_editor_empty
+   screen 2560x1800
+== 3. S펜으로 그리기 (삼각형 + 선)
+   shot 04_drawn
+== 4. 손가락 한 개로는 그려지지 않고 화면만 이동해야 함
+   shot 05_after_finger_pan
+   tap '더 보기' at 2476 84
+   shot 06a_more_menu
+   tap '화면 맞춤' at 2264 208
+   shot 06_fit
+== 5. 레이어 창
+   tap '레이어' at 1589 1692
+   shot 07_layers
+   tap '레이어 추가' at 2458 224
+   shot 08_layer_added
+   tap '합성 모드' at 2198 1290
+   shot 09_blend_dialog
+   tap '레이어' at 2112 224
+== 6. 색 선택 창
+   tap '색' at 1469 1692
+   shot 10_color_dialog
+   tap '확인' at 1740 1625
+== 7. 브러시 설정 (선택된 브러시를 한 번 더)
+   tap '브러시' at 971 1692
+   shot 11_brush_settings
+   tap '닫기' at 1736 1460
+== 8. 채우기 도구로 원 안 채우기
+   tap '도구' at 1331 1692
+   shot 11a_tool_grid
+   tap '채우기' at 1019 956
+   shot 12_filled
+== 9. 실행 취소 / 다시 실행 버튼
+   tap '되돌리기' at 190 84
+   shot 13_undo
+   tap '다시 하기' at 278 84
+   shot 14_redo
+== 10. 대칭 자 / 도형 / 올가미
+   tap '도구' at 1331 1692
+   tap '대칭 자' at 1643 1132
+   shot 15_symmetry_dialog
+   tap '좌우 대칭' at 863 756
+   tap '닫기' at 1736 1193
+   tap '브러시' at 971 1692
+   shot 16_symmetry_drawn
+   tap '도구' at 1331 1692
+   tap '대칭 자' at 1643 1132
+   tap '없음' at 834 692
+   tap '닫기' at 1736 1193
+   tap '도구' at 1331 1692
+   tap '도형' at 1643 956
+   tap '도구' at 1331 1692
+   tap '올가미 칠' at 1227 956
+   shot 17_shape_lasso
+== 11. 참고·타이머 창
+   tap '도구' at 1331 1692
+   tap '참고·타이머' at 1643 1308
+   shot 18_reference
+   tap '1분' at 1923 920
+   shot 19_interval
+   tap '✕' at 2490 155
+== 12. 좌우 반전 보기
+   tap '좌우 반전' at 2388 84
+   shot 20_flipped
+   tap '좌우 반전' at 2388 84
+== 13. 메뉴 / 사용법
+   tap '더 보기' at 2476 84
+   shot 21_menu
+   tap '제스처·단축키 안내' at 2264 1360
+   shot 22_help
+   tap '확인' at 1740 1472
+== 14. 내보내기
+   tap '더 보기' at 2476 84
+   tap '내보내기' at 2264 400
+   tap 'PNG로 갤러리에 저장 (배경 포함)' at 1280 899
+   shot 23_exported
+D01_1797013558.png
+p2test_1797013365
+seamcrop_1797013347.png
+seamtest_1797013347.png
+== 14-1. 필터: 톤 커브 (미리보기 후 적용)
+   tap '도구' at 1331 1692
+   tap '필터' at 1227 1308
+   shot 30_filter_menu
+   tap '톤 커브' at 1280 611
+   shot 31_curves
+   tap '적용' at 2440 1000
+== 14-2. 필터: 그라데이션 맵 → 조정 레이어로
+   tap '도구' at 1331 1692
+   tap '필터' at 1227 1308
+   tap '그라데이션 맵' at 1280 803
+   tap '노을' at 2102 201
+   shot 32_gradient_map
+   tap '조정 레이어로' at 1881 586
+   tap '레이어' at 2112 224
+   shot 33_adjust_layer_panel
+== 14-3. 벡터 레이어 + 벡터 편집
+   tap '레이어 더 보기' at 2351 1436
+   tap '+ 벡터 레이어' at 2264 868
+   tap '레이어' at 2112 224
+   tap '브러시' at 971 1692
+   tap '도구' at 1331 1692
+   tap '벡터 편집' at 1227 1132
+   shot 34_vector_selected
+   shot 35_vector_moved
+   tap '브러시' at 971 1692
+== 14-4. 애니메이션 모드
+   tap '더 보기' at 2476 84
+   tap '애니메이션 모드 켜기 (레이어 = 프레임)' at 2264 880
+   shot 36_anim_mode
+   tap '+ 프레임' at 634 1382
+   shot 37_anim_frame2_onion
+   tap '▶ 재생' at 273 1382
+   shot 38_anim_playing
+   tap '⏸ 멈춤' at 277 1382
+   tap '⚙ 설정' at 1035 1382
+   shot 39_anim_settings
+   tap '닫기' at 1736 1244
+   tap '더 보기' at 2476 84
+   tap '애니메이션 모드 끄기' at 2264 880
+== 14-5. 키보드 단축키 설정
+   tap '더 보기' at 2476 84
+   tap '키보드 단축키 설정' at 2264 1264
+   shot 40_shortcuts
+   tap '닫기' at 1736 1690
+== 14-6. 브러시 고르기 창 + 편집기
+   tap '브러시' at 971 1692
+   !! 못 찾음: 브러시
+   shot 41_brush_picker
+   tap '페인트' at 1129 429
+   shot 42_brush_paint
+   tap '효과·스탬프' at 1305 429
+   shot 43_brush_fx
+   !! 못 찾음: 평붓
+   tap '효과·스탬프' at 1305 429
+   tap '반짝이' at 1480 1152
+   shot 44_sparkle_drawn
+   tap '브러시' at 971 1692
+   tap '지금 브러시 편집' at 882 1460
+   shot 45_brush_editor
+   tap '취소' at 1492 1680
+== 14-7. 선택 → 변형
+   tap '선택' at 1211 1692
+   shot 46_selection
+   tap '변형' at 247 218
+   shot 47_transform
+   shot 48_transform_moved
+   tap '✓ 적용' at 1111 218
+   tap '해제' at 1349 218
+== 14-8. 텍스트
+   tap '도구' at 1331 1692
+   tap '텍스트' at 1435 1132
+   shot 49_text_dialog
+   tap '확인' at 1736 916
+   shot 50_text_added
+== 14-9. 레이어 폴더
+   tap '레이어' at 2112 224
+   tap '새 폴더' at 2366 224
+   shot 51_folder
+   tap '레이어' at 2112 224
+   tap '브러시' at 971 1692
+== 15. 갤러리로 돌아가기 (자동 저장)
+   tap '갤러리로' at 84 84
+   shot 24_gallery_saved
+== 16. 다시 열어서 그림이 남아 있는지
+   tap 'D01' at 350 797
+   shot 25_reopened
+== 17. 회전 (가로↔세로)
+   shot 26_rotated_gallery
+== 크래시 확인
+크래시 없음
