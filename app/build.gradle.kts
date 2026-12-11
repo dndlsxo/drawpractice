@@ -10,8 +10,10 @@ android {
         applicationId = "com.drawpractice.app"
         minSdk = 29
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0.0"
+        // GitHub Actions 빌드 번호를 버전 번호로 써서, 새 빌드가 항상 이전 것 위에 업데이트되게 함
+        val run = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
+        versionCode = run
+        versionName = "1.0.$run"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
