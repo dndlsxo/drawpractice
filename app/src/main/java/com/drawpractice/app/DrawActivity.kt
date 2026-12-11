@@ -183,7 +183,9 @@ class DrawActivity : Activity(), CanvasView.Listener {
         val row = hbox()
         row.setPadding(dp(4), 0, dp(4), 0)
         fun tb(t: Tool, label: String) {
-            val b = toolButton(label) { if (cv.tool == t) toolSettings(t) else selectTool(t) }
+            val b = toolButton(label) {
+                if (cv.tool == t) { if (t == Tool.BRUSH) openBrushPicker() else toolSettings(t) } else selectTool(t)
+            }
             toolButtons[t] = b
             row.addView(b)
         }
@@ -225,6 +227,17 @@ class DrawActivity : Activity(), CanvasView.Listener {
     }
 
     fun artName(): String = meta.name
+
+    private fun openBrushPicker() {
+        BrushUi.picker(this, cv.brushType, cv.color) { setBrush(it) }
+    }
+
+    private fun setBrush(b: BrushType) {
+        cv.brushType = b
+        if (cv.tool != Tool.BRUSH) selectTool(Tool.BRUSH)
+        saveToolSettings()
+        toast("브러시: ${b.label}")
+    }
 
     private fun updateAnimUi() {
         val on = cv.doc.anim.enabled
@@ -309,17 +322,11 @@ class DrawActivity : Activity(), CanvasView.Listener {
         when (t) {
             Tool.BRUSH, Tool.PICKER -> {
                 title = "브러시 설정"
-                box.addView(label("브러시 종류"))
-                val types = BrushType.values()
-                val group = android.widget.RadioGroup(this)
-                types.forEachIndexed { i, bt ->
-                    val rb = android.widget.RadioButton(this)
-                    rb.text = bt.label; rb.id = 1000 + i; rb.setTextColor(C_TEXT)
-                    group.addView(rb)
-                }
-                group.check(1000 + cv.brushType.ordinal)
-                group.setOnCheckedChangeListener { _, id -> cv.brushType = types[id - 1000] }
-                box.addView(group)
+                box.addView(label("지금 브러시: ${cv.brushType.label}"))
+                val brow = hbox()
+                brow.addView(toolButton("브러시 고르기 (${BrushType.values().size}종)") { openBrushPicker() })
+                brow.addView(toolButton("이 브러시 편집") { BrushUi.editor(this, cv.brushType, cv.color) { setBrush(it) } })
+                box.addView(brow)
                 seekRow(box, "손떨림 보정", 100, (cv.stabilization * 100).toInt(), { "$it" }) { cv.stabilization = it / 100f }
                 checkRow(box, "필압으로 굵기 조절", cv.pressureSize) { cv.pressureSize = it }
                 checkRow(box, "필압으로 진하기 조절", cv.pressureOpacity) { cv.pressureOpacity = it }
@@ -467,7 +474,8 @@ class DrawActivity : Activity(), CanvasView.Listener {
             • 화면 위에 펜을 띄우면 브러시 크기 원이 보여요
 
             [도구]
-            • 선택된 도구 버튼을 한 번 더 누르면 설정이 열려요
+            • 선택된 도구 버튼을 한 번 더 누르면 설정이 열려요 (브러시는 브러시 고르기 창)
+            • 브러시 창에서 길게 누르면 편집, '내 브러시로 저장'으로 나만의 브러시를 만들 수 있어요
 
             [키보드 단축키 (블루투스 키보드)]
             • Ctrl+Z 실행 취소, Ctrl+Y 또는 Ctrl+Shift+Z 다시 실행, Ctrl+S 저장
@@ -577,7 +585,8 @@ class DrawActivity : Activity(), CanvasView.Listener {
         cv.pressureOpacity = prefs.bool("pressureOpacity", false)
         cv.stylusOnly = prefs.bool("stylusOnly", true)
         cv.color = prefs.int("color", 0xFF000000.toInt())
-        cv.brushType = try { BrushType.valueOf(prefs.str("brushType", "PEN")) } catch (e: Exception) { BrushType.PEN }
+        Brushes.load(this)
+        cv.brushType = Brushes.byId(prefs.str("brushType", "PEN")) ?: BrushType.PEN
         cv.fillTolerance = prefs.int("fillTolerance", 25)
         cv.fillReferenceAll = prefs.bool("fillRefAll2", true)
         val t = try { Tool.valueOf(prefs.str("tool", "BRUSH")) } catch (e: Exception) { Tool.BRUSH }
@@ -595,7 +604,7 @@ class DrawActivity : Activity(), CanvasView.Listener {
         prefs.put("pressureOpacity", cv.pressureOpacity)
         prefs.put("stylusOnly", cv.stylusOnly)
         prefs.put("color", cv.color)
-        prefs.put("brushType", cv.brushType.name)
+        prefs.put("brushType", cv.brushType.id)
         prefs.put("fillTolerance", cv.fillTolerance)
         prefs.put("fillRefAll2", cv.fillReferenceAll)
     }

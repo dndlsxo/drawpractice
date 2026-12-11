@@ -795,9 +795,16 @@ class CanvasView(context: Context) : View(context) {
             Color.BLACK, true, pressureSize, false, symmetry != Symmetry.NONE,
         ) else StrokeStyle(
             brushType, -1, brushSize, brushOpacity, color, false,
-            pressureSize && brushType != BrushType.MARKER, pressureOpacity, symmetry != Symmetry.NONE,
+            pressureSize, pressureOpacity, symmetry != Symmetry.NONE && !brushType.smudge,
         )
         curStroke = st
+        strokeSeed = kotlin.random.Random.nextInt()
+        dab.rnd = kotlin.random.Random(strokeSeed)
+        smudging = !erase && brushType.smudge && !doc.current.isVector
+        if (smudging) {
+            smudgeBefore = doc.current.bitmap.copy(Bitmap.Config.ARGB_8888, false)
+            smudgePrevX = x; smudgePrevY = y
+        }
         strokeIsEraser = erase
         stroking = true
         strokeDirty.setEmpty()
@@ -841,6 +848,7 @@ class CanvasView(context: Context) : View(context) {
         val dist = hypot(dx, dy)
         if (dist < 0.01f) { lp = p; return }
         recPts.add(x, y, p)
+        strokeDir = Math.toDegrees(atan2(dy, dx).toDouble()).toFloat()
         var pos = spacingFor(st, lp) - leftover
         var lastDabPos = -leftover
         while (pos <= dist) {
@@ -854,20 +862,71 @@ class CanvasView(context: Context) : View(context) {
         lx = x; ly = y; lp = p
     }
 
+    private var strokeDir = 0f
+    private var strokeSeed = 0
+
+    // ---------- 손가락(문지르기) ----------
+    private var smudging = false
+    private var smudgeBefore: Bitmap? = null
+    private var smudgePrevX = 0f
+    private var smudgePrevY = 0f
+    private val smudgePaint = Paint(Paint.FILTER_BITMAP_FLAG)
+
+    /** 이전 위치의 그림을 부드러운 원 모양으로 떠서 지금 위치에 얹는다 */
+    private fun smudgeDab(x: Float, y: Float, d: Float, strength: Float) {
+        val l = doc.current
+        val r = max(2, (d / 2f).toInt())
+        val size = r * 2
+        val patch = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val pc = Canvas(patch)
+        val sx0 = (smudgePrevX - r).toInt(); val sy0 = (smudgePrevY - r).toInt()
+        pc.drawBitmap(l.bitmap, Rect(sx0, sy0, sx0 + size, sy0 + size), Rect(0, 0, size, size), null)
+        pc.drawBitmap(Stamps.soft, null, RectF(0f, 0f, size.toFloat(), size.toFloat()), dstInPaint)
+        smudgePaint.alpha = (strength.coerceIn(0f, 1f) * 255).toInt()
+        val dx0 = (x - r).toInt(); val dy0 = (y - r).toInt()
+        Canvas(l.bitmap).drawBitmap(patch, dx0.toFloat(), dy0.toFloat(), smudgePaint)
+        patch.recycle()
+        smudgePrevX = x; smudgePrevY = y
+        val rr = r + 2f
+        strokeDirty.union(x - rr, y - rr, x + rr, y + rr)
+        frameDirty.union(x - rr, y - rr, x + rr, y + rr)
+    }
+
+    private fun commitSmudge() {
+        val l = doc.current
+        val before = smudgeBefore
+        smudgeBefore = null
+        smudging = false
+        stroking = false
+        curStroke = null
+        frameDirty.setEmpty()
+        val r = Rect(); strokeDirty.roundOut(r)
+        if (before != null && r.intersect(0, 0, doc.width, doc.height) && !r.isEmpty) {
+            val b = Bitmap.createBitmap(before, r.left, r.top, r.width(), r.height())
+            val a = Bitmap.createBitmap(l.bitmap, r.left, r.top, r.width(), r.height())
+            history.push(PixelEdit(l, Rect(r), b, a))
+            recomposite(RectF(r))
+            listener?.onHistoryChanged(); listener?.onModified()
+        }
+        before?.recycle()
+    }
+
     private fun putDab(x: Float, y: Float, p: Float) {
         val st = curStroke ?: return
         val d = diameterFor(st, p)
+        if (smudging) { smudgeDab(x, y, d, st.type.flow * (0.3f + 0.7f * p) * st.opacity); return }
         val baseAlpha = if (st.stampOverride >= 0 && st.erase) 1f else st.type.flow
-        val a = if (st.usePressureOpacity) baseAlpha * (0.15f + 0.85f * p) else baseAlpha
-        val r = d / 2f + 2f
+        val usePO = st.usePressureOpacity || (st.stampOverride < 0 && st.type.pressureOpacity)
+        val a = if (usePO) baseAlpha * (0.15f + 0.85f * p) else baseAlpha
+        val r = d / 2f * (if (st.stampOverride >= 0) 1f else st.type.reach) + 2f
         if (st.symmetric) {
             for (pt in symmetryPoints(x, y)) {
-                dab.dab(strokeCanvas, st.type, st.stampOverride, pt[0], pt[1], d, st.color, a)
+                dab.dab(strokeCanvas, st.type, st.stampOverride, pt[0], pt[1], d, st.color, a, strokeDir)
                 strokeDirty.union(pt[0] - r, pt[1] - r, pt[0] + r, pt[1] + r)
                 frameDirty.union(pt[0] - r, pt[1] - r, pt[0] + r, pt[1] + r)
             }
         } else {
-            dab.dab(strokeCanvas, st.type, st.stampOverride, x, y, d, st.color, a)
+            dab.dab(strokeCanvas, st.type, st.stampOverride, x, y, d, st.color, a, strokeDir)
             strokeDirty.union(x - r, y - r, x + r, y + r)
             frameDirty.union(x - r, y - r, x + r, y + r)
         }
@@ -925,6 +984,7 @@ class CanvasView(context: Context) : View(context) {
     private val recPts = FloatList()
 
     private fun commitStroke() {
+        if (smudging) { commitSmudge(); return }
         val layer = doc.current
         val vec = layer.vector
         if (vec != null) { commitVectorStroke(layer, vec); return }
@@ -955,6 +1015,13 @@ class CanvasView(context: Context) : View(context) {
 
     private fun cancelStroke() {
         if (!stroking) return
+        if (smudging) {
+            smudgeBefore?.let { Canvas(doc.current.bitmap).drawBitmap(it, 0f, 0f, srcPaint); it.recycle() }
+            smudgeBefore = null; smudging = false
+            stroking = false; curStroke = null
+            recompositeAll()
+            return
+        }
         val r = Rect(); strokeDirty.roundOut(r)
         strokeCanvas.drawColor(0, PorterDuff.Mode.CLEAR)
         stroking = false
@@ -1269,7 +1336,7 @@ class CanvasView(context: Context) : View(context) {
             val after = if (horizontal) before.map { it.mirroredX(doc.width / 2f) }
             else before.map { s -> s.scaled(1f, 0f, 0f).let { m ->
                 val p = m.pts.copyOf(); for (i in 0 until m.count) p[i * 3 + 1] = doc.height - p[i * 3 + 1]
-                VStroke(p, m.color, m.size, m.opacity, m.type, m.usePressure) } }
+                VStroke(p, m.color, m.size, m.opacity, m.type, m.usePressure, m.seed) } }
             l.vector = after.toMutableList()
             VectorRenderer.renderAll(l.bitmap, after)
             pushAndRefresh(VectorEdit(l, before, after))
@@ -1372,9 +1439,9 @@ class CanvasView(context: Context) : View(context) {
                         val sp2 = symmetryPoints(pts[i * 3], pts[i * 3 + 1])[k]
                         q[i * 3] = sp2[0]; q[i * 3 + 1] = sp2[1]; q[i * 3 + 2] = pts[i * 3 + 2]
                     }
-                    added.add(VStroke(q, st.color, st.size, st.opacity, st.type, st.usePressureSize))
+                    added.add(VStroke(q, st.color, st.size, st.opacity, st.type, st.usePressureSize, strokeSeed))
                 }
-            } else added.add(VStroke(pts, st.color, st.size, st.opacity, st.type, st.usePressureSize))
+            } else added.add(VStroke(pts, st.color, st.size, st.opacity, st.type, st.usePressureSize, strokeSeed))
             after = before + added
             layer.vector = after.toMutableList()
             val c = Canvas(layer.bitmap)

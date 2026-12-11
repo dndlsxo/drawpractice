@@ -21,6 +21,8 @@ class VStroke(
     val opacity: Float,
     val type: BrushType,
     val usePressure: Boolean,
+    /** 흩뿌림·흔들림을 항상 같게 다시 그리기 위한 난수 씨앗 */
+    val seed: Int = 0,
 ) {
     val count get() = pts.size / 3
 
@@ -30,7 +32,7 @@ class VStroke(
             val x = pts[i * 3]; val y = pts[i * 3 + 1]
             r.left = min(r.left, x); r.top = min(r.top, y); r.right = max(r.right, x); r.bottom = max(r.bottom, y)
         }
-        val pad = size / 2f + 2f
+        val pad = size / 2f * type.reach + 2f
         r.inset(-pad, -pad)
         return r
     }
@@ -38,7 +40,7 @@ class VStroke(
     fun translated(dx: Float, dy: Float): VStroke {
         val p = pts.copyOf()
         for (i in 0 until count) { p[i * 3] += dx; p[i * 3 + 1] += dy }
-        return VStroke(p, color, size, opacity, type, usePressure)
+        return VStroke(p, color, size, opacity, type, usePressure, seed)
     }
 
     fun scaled(s: Float, cx: Float, cy: Float): VStroke {
@@ -47,17 +49,17 @@ class VStroke(
             p[i * 3] = cx + (p[i * 3] - cx) * s
             p[i * 3 + 1] = cy + (p[i * 3 + 1] - cy) * s
         }
-        return VStroke(p, color, max(0.5f, size * s), opacity, type, usePressure)
+        return VStroke(p, color, max(0.5f, size * s), opacity, type, usePressure, seed)
     }
 
     fun mirroredX(cx: Float): VStroke {
         val p = pts.copyOf()
         for (i in 0 until count) p[i * 3] = 2 * cx - p[i * 3]
-        return VStroke(p, color, size, opacity, type, usePressure)
+        return VStroke(p, color, size, opacity, type, usePressure, seed)
     }
 
-    fun withColor(c: Int) = VStroke(pts, c, size, opacity, type, usePressure)
-    fun withSize(s: Float) = VStroke(pts, color, s, opacity, type, usePressure)
+    fun withColor(c: Int) = VStroke(pts, c, size, opacity, type, usePressure, seed)
+    fun withSize(s: Float) = VStroke(pts, color, s, opacity, type, usePressure, seed)
 
     /** (x, y)에서 선까지의 가장 가까운 거리 */
     fun distanceTo(x: Float, y: Float): Float {
@@ -78,15 +80,15 @@ class VStroke(
         val a = JSONArray()
         for (v in pts) a.put(Math.round(v * 100) / 100.0)
         put("p", a); put("c", color); put("s", size.toDouble()); put("o", opacity.toDouble())
-        put("t", type.name); put("pr", usePressure)
+        put("t", type.id); put("pr", usePressure); put("sd", seed)
     }
 
     companion object {
         fun fromJson(o: JSONObject): VStroke {
             val a = o.getJSONArray("p")
             val p = FloatArray(a.length()) { a.getDouble(it).toFloat() }
-            val t = try { BrushType.valueOf(o.optString("t", "PEN")) } catch (e: Exception) { BrushType.PEN }
-            return VStroke(p, o.optInt("c"), o.optDouble("s", 8.0).toFloat(), o.optDouble("o", 1.0).toFloat(), t, o.optBoolean("pr", true))
+            val t = Brushes.byId(o.optString("t", "PEN")) ?: BrushType.PEN
+            return VStroke(p, o.optInt("c"), o.optDouble("s", 8.0).toFloat(), o.optDouble("o", 1.0).toFloat(), t, o.optBoolean("pr", true), o.optInt("sd", 0))
         }
 
         fun listToJson(list: List<VStroke>): JSONArray = JSONArray().apply { for (s in list) put(s.toJson()) }
@@ -121,31 +123,7 @@ object VectorRenderer {
         tmp.recycle()
     }
 
-    private fun diameter(s: VStroke, p: Float): Float =
-        if (!s.usePressure) s.size else s.size * (s.type.minRatio + (1f - s.type.minRatio) * p)
-
     private fun replay(c: Canvas, s: VStroke, ox: Float, oy: Float) {
-        val pts = s.pts
-        val flow = s.type.flow
-        var lx = pts[0] + ox; var ly = pts[1] + oy; var lp = pts[2]
-        dab.dab(c, s.type, -1, lx, ly, diameter(s, lp), s.color, flow)
-        var leftover = 0f
-        for (i in 1 until s.count) {
-            val x = pts[i * 3] + ox; val y = pts[i * 3 + 1] + oy; val p = pts[i * 3 + 2]
-            val dx = x - lx; val dy = y - ly
-            val dist = hypot(dx, dy)
-            if (dist < 0.01f) { lp = p; continue }
-            var pos = max(0.4f, diameter(s, lp) * s.type.spacing) - leftover
-            var last = -leftover
-            while (pos <= dist) {
-                val f = pos / dist
-                val pp = lp + (p - lp) * f
-                dab.dab(c, s.type, -1, lx + dx * f, ly + dy * f, diameter(s, pp), s.color, flow)
-                last = pos
-                pos += max(0.4f, diameter(s, pp) * s.type.spacing)
-            }
-            leftover = dist - last
-            lx = x; ly = y; lp = p
-        }
+        StrokeReplay.replay(c, dab, s.type, s.pts, s.size, s.usePressure, s.color, s.seed, ox, oy)
     }
 }
