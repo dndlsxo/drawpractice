@@ -172,8 +172,13 @@ class GifWriter(private val out: OutputStream, private val w: Int, private val h
 /** H.264 MP4 저장 (MediaCodec) */
 object Mp4Writer {
     fun write(fd: FileDescriptor, frames: List<Bitmap>, fps: Int, repeat: Int) {
-        val w = frames[0].width and 1.inv()
-        val h = frames[0].height and 1.inv()
+        writeFrames(fd, frames[0].width, frames[0].height, frames.size * max(1, repeat), fps) { frames[it % frames.size] }
+    }
+
+    /** total장의 프레임을 provider(번호)로 하나씩 받아 저장 (메모리에 다 올리지 않음) */
+    fun writeFrames(fd: FileDescriptor, width: Int, height: Int, total: Int, fps: Int, provider: (Int) -> Bitmap) {
+        val w = width and 1.inv()
+        val h = height and 1.inv()
         val fmt = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, w, h)
         fmt.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible)
         fmt.setInteger(MediaFormat.KEY_BIT_RATE, max(2_000_000, w * h * 4))
@@ -186,7 +191,6 @@ object Mp4Writer {
         var track = -1
         var muxStarted = false
         val info = MediaCodec.BufferInfo()
-        val total = frames.size * max(1, repeat)
         var inIdx = 0
         var eosSent = false
         var done = false
@@ -199,7 +203,7 @@ object Mp4Writer {
                         val pts = inIdx * 1_000_000L / fps
                         if (inIdx < total) {
                             val img = codec.getInputImage(i)
-                            val bmp = frames[inIdx % frames.size]
+                            val bmp = provider(inIdx)
                             bmp.getPixels(px, 0, w, 0, 0, w, h)
                             if (img != null) fillYuv(img, px, w, h)
                             codec.queueInputBuffer(i, 0, w * h * 3 / 2, pts, 0)
@@ -253,7 +257,7 @@ object Mp4Writer {
 
 object AnimExport {
 
-    private fun insert(ctx: Context, name: String, mime: String, video: Boolean, sub: String = ""): Uri? {
+    fun insert(ctx: Context, name: String, mime: String, video: Boolean, sub: String = ""): Uri? {
         val values = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, name)
             put(MediaStore.MediaColumns.MIME_TYPE, mime)
@@ -265,7 +269,7 @@ object AnimExport {
         return ctx.contentResolver.insert(coll, values)
     }
 
-    private fun publish(ctx: Context, uri: Uri) {
+    fun publish(ctx: Context, uri: Uri) {
         val v = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
         ctx.contentResolver.update(uri, v, null, null)
     }

@@ -535,6 +535,9 @@ class DrawActivity : Activity(), CanvasView.Listener {
             "그림 이름 바꾸기",
             if (cv.doc.anim.enabled) "애니메이션 모드 끄기" else "애니메이션 모드 켜기 (레이어 = 프레임)",
             "키보드 단축키 설정",
+            (if (meta.timelapse) "✓ " else "") + "타임랩스 기록 (${Timelapse.count(this, meta.id)}장)",
+            "타임랩스 영상 만들기 (MP4)",
+            "타임랩스 기록 지우기",
         )
         AlertDialog.Builder(this).setItems(items) { _, w ->
             when (w) {
@@ -550,6 +553,20 @@ class DrawActivity : Activity(), CanvasView.Listener {
                     if (cv.doc.anim.enabled) toast("애니메이션 모드: 레이어 하나가 프레임 하나예요")
                 }
                 6 -> Shortcuts.settingsDialog(this) { shortcutMap = Shortcuts.load(this) }
+                7 -> {
+                    meta.timelapse = !meta.timelapse; modified = true
+                    toast(if (meta.timelapse) "타임랩스 기록을 켰어요" else "타임랩스 기록을 껐어요")
+                }
+                8 -> {
+                    toast("타임랩스 영상을 만드는 중… (길면 1분 정도 걸려요)")
+                    Thread {
+                        val ok = try { Timelapse.export(this, meta.id, meta.name) != null } catch (e: Throwable) { false }
+                        runOnUiThread { toast(if (ok) "Movies/$APP_NAME 폴더에 저장했어요" else "기록된 장면이 없어요") }
+                    }.start()
+                }
+                9 -> AlertDialog.Builder(this).setMessage("이 그림의 타임랩스 기록을 지울까요?")
+                    .setPositiveButton("지우기") { _, _ -> Timelapse.clear(this, meta.id); toast("지웠어요") }
+                    .setNegativeButton("취소", null).show()
             }
         }.show()
     }
@@ -744,8 +761,22 @@ class DrawActivity : Activity(), CanvasView.Listener {
         syncSliders()
     }
 
+    private var captureScheduled = false
+
+    /** 타임랩스: 바뀐 뒤 잠깐 기다렸다가 한 장 저장 (연속 변경은 한 장으로) */
+    private fun scheduleCapture() {
+        if (!loaded || !meta.timelapse || captureScheduled) return
+        captureScheduled = true
+        root.postDelayed({
+            captureScheduled = false
+            if (!loaded || cv.transforming || cv.playing) return@postDelayed
+            try { Timelapse.capture(this, meta.id, cv.thumbnail(720)) } catch (_: Throwable) {}
+        }, 400)
+    }
+
     override fun onModified() {
         modified = true
+        scheduleCapture()
         layersPanel.refreshCurrentThumb()
         if (this::animBar.isInitialized && cv.doc.anim.enabled) animBar.refresh()
     }

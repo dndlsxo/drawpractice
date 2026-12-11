@@ -28,6 +28,7 @@ class ArtMeta(
     var currentIndex: Int = 0,
     var layerCounter: Int = 1,
     var animJson: JSONObject? = null,
+    var timelapse: Boolean = true,
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id); put("name", name); put("width", width); put("height", height)
@@ -35,6 +36,7 @@ class ArtMeta(
         put("modified", modified); put("bgColor", bgColor); put("layers", layersJson)
         put("current", currentIndex); put("layerCounter", layerCounter)
         if (animJson != null) put("anim", animJson)
+        put("timelapse", timelapse)
     }
 
     companion object {
@@ -53,6 +55,7 @@ class ArtMeta(
             currentIndex = o.optInt("current", 0),
             layerCounter = o.optInt("layerCounter", 1),
             animJson = o.optJSONObject("anim"),
+            timelapse = o.optBoolean("timelapse", true),
         )
     }
 }
