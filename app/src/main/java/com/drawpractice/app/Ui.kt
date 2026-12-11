@@ -42,6 +42,7 @@ const val APP_NAME = "끄적"
 // ---------- 디자인 C1: 어두운 바탕 + 유리 도크 + 파란 강조색 ----------
 const val C_BG = 0xFF1C1C1E.toInt()          // 화면 바탕
 const val C_GLASS = 0xF22C2C30.toInt()       // 유리 패널 (흐림 대신 살짝 비치는 판)
+const val C_GLASS_SOLID = 0xFF2C2C30.toInt() // 큰 패널 (레이어 창 등)
 const val C_GLASS_POP = 0xFA2C2C30.toInt()   // 팝업 메뉴는 거의 불투명 (뒤 그림이 글자를 가리지 않게)
 const val C_GLASS_EDGE = 0x29FFFFFF          // 유리 테두리
 const val C_FILL = 0x3D767680                // 보조 버튼·칸 바탕
@@ -112,8 +113,8 @@ fun Context.glassBox(vertical: Boolean = false, radius: Int = 30, pad: Int = 4):
     }
 
 /** 유리 패널 바탕을 기존 뷰에 입힘 */
-fun View.glass(radius: Int = 26) {
-    background = GlassDrawable(context.dp(radius).toFloat())
+fun View.glass(radius: Int = 26, opaque: Boolean = true) {
+    background = GlassDrawable(context.dp(radius).toFloat(), if (opaque) C_GLASS_SOLID else C_GLASS)
     elevation = context.dp(12).toFloat()
     outlineProvider = ViewOutlineProvider.BACKGROUND
 }

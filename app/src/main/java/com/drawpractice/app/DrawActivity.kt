@@ -256,6 +256,7 @@ class DrawActivity : Activity(), CanvasView.Listener {
         GlassGrid.show(gridBtn, "도구", tiles)
     }
 
+    private val floatingScrolls = mutableListOf<HorizontalScrollView>()
     private lateinit var selBar: LinearLayout
     private lateinit var tfBar: LinearLayout
 
@@ -267,7 +268,8 @@ class DrawActivity : Activity(), CanvasView.Listener {
         }
         bar.visibility = View.GONE
         val hs = HorizontalScrollView(this); hs.isHorizontalScrollBarEnabled = false; hs.addView(bar)
-        hs.clipToPadding = false; hs.setPadding(dp(8), dp(4), dp(8), dp(16))
+        hs.clipToPadding = false; hs.setPadding(dp(8), dp(4), dp(8), dp(4))
+        floatingScrolls.add(hs)
         val lp = FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL)
         lp.topMargin = dp(76)
         root.addView(hs, lp)
@@ -539,6 +541,13 @@ class DrawActivity : Activity(), CanvasView.Listener {
     private fun toggleLayers() {
         if (layersPanel.visibility == View.VISIBLE) layersPanel.visibility = View.GONE
         else { layersPanel.visibility = View.VISIBLE; layersPanel.refresh() }
+        // 위에 뜨는 막대가 레이어 창에 가리지 않게 왼쪽으로 비켜 줌
+        val shift = if (layersPanel.visibility == View.VISIBLE) dp(350) else 0
+        for (v in floatingScrolls + listOf<View>(vectorBar)) {
+            val lp = v.layoutParams as FrameLayout.LayoutParams
+            lp.rightMargin = shift; lp.leftMargin = if (shift > 0) dp(88) else 0
+            v.layoutParams = lp
+        }
     }
 
     private fun toggleReference() {
