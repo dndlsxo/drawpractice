@@ -24,12 +24,19 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
-      # 저장소 Secrets에 DRAWPRACTICE_KEYSTORE_BASE64가 있으면 그 키로 서명
-      - name: Use signing key from secrets
-        if: env.KEYSTORE_B64 != ''
+      # 서명 키 찾기: ① Secrets의 DRAWPRACTICE_KEYSTORE_BASE64 ② 저장소에 올린 app/drawpractice-release.jks
+      - name: Find signing key
         run: |
-          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
-          echo "DP_KEYSTORE_PATH=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            echo "DP_KEYSTORE_PATH=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+            echo "HAS_KEY=true" >> "$GITHUB_ENV"; echo "서명 키: Secrets"
+          elif [ -f app/drawpractice-release.jks ]; then
+            echo "DP_KEYSTORE_PATH=$GITHUB_WORKSPACE/app/drawpractice-release.jks" >> "$GITHUB_ENV"
+            echo "HAS_KEY=true" >> "$GITHUB_ENV"; echo "서명 키: 저장소 파일"
+          else
+            echo "HAS_KEY=false" >> "$GITHUB_ENV"; echo "서명 키 없음 → 시험 빌드(Releases에 안 올림)"
+          fi
 
       - name: Build release APK
         run: |
@@ -50,7 +57,7 @@ jobs:
       # 태블릿 브라우저에서 바로 받을 수 있도록 Releases에도 올림
       # 서명 키가 있을 때만 Releases에 올림 (키 없는 시험 빌드는 덮어 설치가 안 되므로)
       - uses: softprops/action-gh-release@v2
-        if: env.KEYSTORE_B64 != ''
+        if: env.HAS_KEY == 'true'
         with:
           tag_name: build-${{ github.run_number }}
           name: 끄적 build ${{ github.run_number }}
