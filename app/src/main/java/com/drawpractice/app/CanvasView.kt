@@ -642,7 +642,7 @@ class CanvasView(context: Context) : View(context) {
                 if (drawingWithPen) {
                     // 펜으로 그리는 중 닿은 손바닥은 무시
                 } else {
-                    removeCallbacks(holdPick)
+                    uiHandler.removeCallbacks(holdPick)
                     if (mode == Mode.DRAW) cancelStroke()
                     if (mode == Mode.PATH) { lassoPath.reset(); invalidate() }
                     if (cnt >= 2) startGesture(e)
@@ -653,7 +653,7 @@ class CanvasView(context: Context) : View(context) {
                     for (i in 0 until min(e.pointerCount, 5)) {
                         if (hypot(e.getX(i) - tapDownX[i], e.getY(i) - tapDownY[i]) > touchSlop * 1.5f) tapMoved = true
                     }
-                    if (tapMoved) removeCallbacks(holdPick)
+                    if (tapMoved) uiHandler.removeCallbacks(holdPick)
                 }
                 when (mode) {
                     Mode.DRAW, Mode.PATH, Mode.PICK, Mode.VEDIT, Mode.TF -> {
@@ -680,7 +680,7 @@ class CanvasView(context: Context) : View(context) {
                 }
             }
             MotionEvent.ACTION_UP -> {
-                removeCallbacks(holdPick)
+                uiHandler.removeCallbacks(holdPick)
                 when (mode) {
                     Mode.DRAW, Mode.PATH, Mode.PICK, Mode.VEDIT, Mode.TF -> finishPointerAction(e, 0)
                     else -> {}
@@ -694,7 +694,7 @@ class CanvasView(context: Context) : View(context) {
                 drawPointerId = -1
             }
             MotionEvent.ACTION_CANCEL -> {
-                removeCallbacks(holdPick)
+                uiHandler.removeCallbacks(holdPick)
                 if (mode == Mode.DRAW) cancelStroke()
                 lassoPath.reset()
                 mode = Mode.NONE
@@ -759,7 +759,7 @@ class CanvasView(context: Context) : View(context) {
                 mode = Mode.DRAW
                 if (holdToPick && !erase && !brushType.smudge) {
                     holdPickX = x; holdPickY = y
-                    removeCallbacks(holdPick); postDelayed(holdPick, 600)
+                    uiHandler.removeCallbacks(holdPick); uiHandler.postDelayed(holdPick, 600)
                 }
             }
             tool == Tool.PICKER -> {
@@ -1128,6 +1128,8 @@ class CanvasView(context: Context) : View(context) {
     // 스포이드 / 채우기 / 올가미 / 도형
     // =====================================================================
 
+    /** 화면에 붙어 있지 않을 때도(테스트) 바로 도는 메인 스레드 핸들러 */
+    private val uiHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private var holdPickX = 0f
     private var holdPickY = 0f
     /** 가만히 누르고 있으면: 방금 시작한 점을 취소하고 그 자리 색을 고름 */
@@ -1152,7 +1154,7 @@ class CanvasView(context: Context) : View(context) {
         previewSize = size
         previewUntil = SystemClock.uptimeMillis() + 900
         invalidate()
-        removeCallbacks(hideRunnable); postDelayed(hideRunnable, 950)
+        uiHandler.removeCallbacks(hideRunnable); uiHandler.postDelayed(hideRunnable, 950)
     }
 
     override fun dispatchDraw(canvas: Canvas) {

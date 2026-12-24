@@ -45,10 +45,15 @@ try:
     root = ET.parse(path).getroot()
 except Exception as e:
     print("ERR"); sys.exit()
+bottom = want.startswith("@bottom:")
+if bottom: want = want[8:]
+def match(v):
+    if v is None: return False
+    return v.startswith(want[:-1]) if want.endswith("*") else v == want
 for n in root.iter("node"):
-    if n.get("text") == want or n.get("content-desc") == want:
+    if match(n.get("text")) or match(n.get("content-desc")):
         x1, y1, x2, y2 = map(int, re.findall(r"\d+", n.get("bounds")))
-        print((x1 + x2) // 2, (y1 + y2) // 2); break
+        print((x1 + x2) // 2, (y2 - 25) if bottom else (y1 + y2) // 2); break
 else:
     print("NOTFOUND")
 PY
@@ -236,6 +241,13 @@ tap_text "확인"; sleep 2; shot 50_text_added
 
 step "14-9. 레이어 폴더"
 tap_text "레이어"; tap_text "새 폴더"; sleep 1; shot 51_folder
+
+step "14-10. 필압 설정과 숫자 입력"
+tap_text "레이어"
+tap_text "더 보기"; tap_text "필압 설정*"; sleep 1; shot 52_pressure_dialog
+tap_text "강하게 80"; sleep 1; shot 53_pressure_strong; tap_text "적용"
+tap_text "@bottom:크기*"; sleep 1; shot 54_size_input
+tap_text "12px"; sleep 1; tap_text "적용"; sleep 1; shot 55_size_applied
 tap_text "레이어"
 tap_text "브러시"
 
