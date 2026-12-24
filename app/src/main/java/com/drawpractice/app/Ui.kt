@@ -1,6 +1,7 @@
 package com.drawpractice.app
 
 import android.annotation.SuppressLint
+import android.app.AlertDialog
 import android.content.Context
 import android.content.SharedPreferences
 import android.content.res.ColorStateList
@@ -25,6 +26,8 @@ import android.view.ViewGroup
 import android.view.ViewOutlineProvider
 import android.widget.Button
 import android.widget.CheckBox
+import android.widget.EditText
+import android.widget.HorizontalScrollView
 import android.widget.GridLayout
 import android.widget.ImageButton
 import android.widget.ImageView
@@ -201,6 +204,15 @@ fun Context.seekRow(
     head.setPadding(0, dp(10), 0, 0)
     parent.addView(head)
     val sb = SeekBar(this)
+    // 값이 정수 그대로 표시되는 줄은 제목을 눌러 숫자로 직접 입력
+    if (format(value) == value.toString() && format(max) == max.toString()) {
+        head.setCompoundDrawablesRelativeWithIntrinsicBounds(null, null, iconDrawable(R.drawable.ic_edit, C_TEXT2).apply { setBounds(0, 0, dp(16), dp(16)) }, null)
+        head.compoundDrawablePadding = dp(6)
+        head.contentDescription = "$title 직접 입력"
+        head.setOnClickListener {
+            NumberInput.show(this, title, "", sb.progress.toFloat(), 0f, max.toFloat(), 0, emptyList()) { v -> sb.progress = v.toInt() }
+        }
+    }
     sb.max = max
     sb.progress = value
     sb.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
@@ -239,6 +251,78 @@ fun Context.hbox(): LinearLayout = LinearLayout(this).apply {
 fun Context.logoTypeface(): Typeface =
     try { Typeface.createFromAsset(assets, "fonts/logo.ttf") } catch (e: Exception) { Typeface.DEFAULT }
 
+/**
+ * 숫자 직접 입력 창: 입력칸 + −/+ + 자주 쓰는 값 + 내 즐겨찾기(저장 키가 있을 때)
+ * decimals = 소수 자릿수, onLive = 입력하는 동안 미리보기
+ */
+object NumberInput {
+    fun show(
+        ctx: Context, title: String, unit: String, value: Float, min: Float, max: Float, decimals: Int,
+        presets: List<Float>, favKey: String? = null, onLive: ((Float) -> Unit)? = null, onSet: (Float) -> Unit,
+    ) {
+        fun fmt(v: Float) = if (decimals <= 0) v.toInt().toString() else {
+            val s = String.format(java.util.Locale.US, "%.${decimals}f", v)
+            s.trimEnd('0').trimEnd('.')
+        }
+        val box = ctx.vbox(20)
+        val row = ctx.hbox()
+        val input = EditText(ctx).apply {
+            setText(fmt(value)); selectAll()
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER or (if (decimals > 0) android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL else 0)
+            textSize = 24f; setTextColor(C_TEXT); gravity = Gravity.CENTER
+            setSelectAllOnFocus(true)
+            contentDescription = "$title 값"
+        }
+        val step = if (decimals > 0 && max <= 20f) 0.5f else 1f
+        fun cur(): Float = input.text.toString().toFloatOrNull()?.coerceIn(min, max) ?: value
+        fun setV(v: Float) { input.setText(fmt(v.coerceIn(min, max))); input.setSelection(input.text.length) }
+        row.addView(ctx.toolButton("−") { setV(cur() - step) }.apply { contentDescription = "줄이기"; textSize = 20f })
+        row.addView(input, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        if (unit.isNotEmpty()) row.addView(ctx.label(unit, 16f, C_TEXT2).apply { setPadding(ctx.dp(4), 0, ctx.dp(8), 0) })
+        row.addView(ctx.toolButton("+") { setV(cur() + step) }.apply { contentDescription = "늘리기"; textSize = 20f })
+        box.addView(row)
+        box.addView(ctx.label("${fmt(min)}~${fmt(max)}$unit 사이", 12f, C_TEXT2).apply { setPadding(0, ctx.dp(4), 0, ctx.dp(8)) })
+        input.addTextChangedListener(object : android.text.TextWatcher {
+            override fun afterTextChanged(e: android.text.Editable?) { input.text.toString().toFloatOrNull()?.let { onLive?.invoke(it.coerceIn(min, max)) } }
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+        })
+        fun chipRow(label: String, values: List<Float>, onLong: ((Float) -> Unit)?) {
+            if (values.isEmpty()) return
+            box.addView(ctx.label(label, 13f, C_TEXT2).apply { setPadding(0, ctx.dp(6), 0, 0) })
+            val hs = HorizontalScrollView(ctx); val r = ctx.hbox()
+            for (v in values) r.addView(ctx.toolButton(fmt(v) + unit) { setV(v) }.apply {
+                if (onLong != null) setOnLongClickListener { onLong(v); true }
+            })
+            hs.addView(r); box.addView(hs)
+        }
+        chipRow("자주 쓰는 값", presets, null)
+        val prefs = favKey?.let { Prefs(ctx) }
+        fun favs(): MutableList<Float> = prefs?.str(favKey!!, "")?.split(',')?.mapNotNull { it.toFloatOrNull() }?.toMutableList() ?: mutableListOf()
+        var dialog: AlertDialog? = null
+        if (prefs != null) {
+            val f = favs()
+            chipRow("내 즐겨찾기 (길게 누르면 삭제)", f) { v ->
+                val list = favs(); list.remove(v); prefs.put(favKey!!, list.joinToString(","))
+                dialog?.dismiss(); show(ctx, title, unit, cur(), min, max, decimals, presets, favKey, onLive, onSet)
+            }
+            box.addView(ctx.toolButton("현재 값을 즐겨찾기에 추가") {
+                val list = favs(); val v = cur()
+                if (!list.contains(v)) { list.add(v); list.sort(); while (list.size > 8) list.removeAt(0) }
+                prefs.put(favKey!!, list.joinToString(","))
+                dialog?.dismiss(); show(ctx, title, unit, v, min, max, decimals, presets, favKey, onLive, onSet)
+            })
+        }
+        dialog = AlertDialog.Builder(ctx).setTitle(title).setView(ScrollView(ctx).apply { addView(box) })
+            .setPositiveButton("적용") { _, _ -> onSet(cur()) }
+            .setNegativeButton("취소") { _, _ -> onLive?.invoke(value) }
+            .create()
+        dialog.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE)
+        dialog.show()
+        input.requestFocus()
+    }
+}
+
 /** 왼쪽 유리 막대에 세워 두는 세로 슬라이더 (0..1): 가는 막대 + 흰 손잡이 + 아래 값 */
 @SuppressLint("ViewConstructor")
 class VerticalSlider(context: Context, val title: String) : View(context) {
@@ -247,6 +331,9 @@ class VerticalSlider(context: Context, val title: String) : View(context) {
     var text: String = ""
         set(v) { field = v; invalidate(); contentDescription = "$title $v" }
     var onChange: ((Float) -> Unit)? = null
+    /** 아래 숫자를 누르면 (직접 입력 창 열기) */
+    var onValueTap: (() -> Unit)? = null
+    private var tapOnValue = false
 
     private val track = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x33FFFFFF }
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = C_TEXT }
@@ -273,16 +360,29 @@ class VerticalSlider(context: Context, val title: String) : View(context) {
         canvas.drawRoundRect(r, tw / 2, tw / 2, fill)
         canvas.drawCircle(w / 2, y, context.dp(12).toFloat(), knob)
         canvas.drawText(text, w / 2, height - context.dp(8).toFloat(), txt)
+        // 숫자를 누를 수 있다는 표시: 짧은 밑줄
+        if (onValueTap != null) {
+            val tw2 = txt.measureText(text) / 2
+            canvas.drawLine(w / 2 - tw2, height - context.dp(4).toFloat(), w / 2 + tw2, height - context.dp(4).toFloat(), txt)
+        }
     }
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(e: MotionEvent): Boolean {
         when (e.actionMasked) {
-            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
+            MotionEvent.ACTION_DOWN -> {
                 parent?.requestDisallowInterceptTouchEvent(true)
+                tapOnValue = onValueTap != null && e.y > bottom() + context.dp(6)
+                if (!tapOnValue) {
+                    value = (bottom() - e.y) / (bottom() - top())
+                    onChange?.invoke(value)
+                }
+            }
+            MotionEvent.ACTION_MOVE -> if (!tapOnValue) {
                 value = (bottom() - e.y) / (bottom() - top())
                 onChange?.invoke(value)
             }
+            MotionEvent.ACTION_UP -> if (tapOnValue) { tapOnValue = false; onValueTap?.invoke() }
         }
         return true
     }

@@ -25,6 +25,7 @@ import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.max
+import kotlin.math.pow
 import kotlin.math.min
 import kotlin.math.sin
 import kotlin.math.sqrt
@@ -68,6 +69,16 @@ class CanvasView(context: Context) : View(context) {
     var stabilization = 0.25f
     var stylusOnly = true
     var pressureSize = true
+    /** 필압 세기 0..1: 클수록 살짝 누를 때 더 가늘어짐 (필압 곡선의 휘는 정도) */
+    var pressureStrength = 0.5f
+    /** 펜을 가만히 누르고 있으면 스포이드 */
+    var holdToPick = true
+
+    /** S펜 필압 → 곡선을 거친 필압 (세기 0이면 그대로) */
+    fun shapePressure(raw: Float): Float {
+        val g = 1f + 1.6f * pressureStrength.coerceIn(0f, 1f)
+        return raw.coerceIn(0.02f, 1f).toDouble().pow(g.toDouble()).toFloat().coerceIn(0.03f, 1f)
+    }
     var pressureOpacity = false
     var symmetry = Symmetry.NONE
         set(v) { field = v; invalidate() }
@@ -499,7 +510,7 @@ class CanvasView(context: Context) : View(context) {
     }
 
     override fun onDraw(canvas: Canvas) {
-        canvas.drawColor(0xFF3A3A3E.toInt())
+        canvas.drawColor(C_BG)
         if (!ready) return
         val sc = currentScale()
         canvas.save()
@@ -631,6 +642,7 @@ class CanvasView(context: Context) : View(context) {
                 if (drawingWithPen) {
                     // 펜으로 그리는 중 닿은 손바닥은 무시
                 } else {
+                    removeCallbacks(holdPick)
                     if (mode == Mode.DRAW) cancelStroke()
                     if (mode == Mode.PATH) { lassoPath.reset(); invalidate() }
                     if (cnt >= 2) startGesture(e)
@@ -641,6 +653,7 @@ class CanvasView(context: Context) : View(context) {
                     for (i in 0 until min(e.pointerCount, 5)) {
                         if (hypot(e.getX(i) - tapDownX[i], e.getY(i) - tapDownY[i]) > touchSlop * 1.5f) tapMoved = true
                     }
+                    if (tapMoved) removeCallbacks(holdPick)
                 }
                 when (mode) {
                     Mode.DRAW, Mode.PATH, Mode.PICK, Mode.VEDIT, Mode.TF -> {
@@ -667,6 +680,7 @@ class CanvasView(context: Context) : View(context) {
                 }
             }
             MotionEvent.ACTION_UP -> {
+                removeCallbacks(holdPick)
                 when (mode) {
                     Mode.DRAW, Mode.PATH, Mode.PICK, Mode.VEDIT, Mode.TF -> finishPointerAction(e, 0)
                     else -> {}
@@ -680,6 +694,7 @@ class CanvasView(context: Context) : View(context) {
                 drawPointerId = -1
             }
             MotionEvent.ACTION_CANCEL -> {
+                removeCallbacks(holdPick)
                 if (mode == Mode.DRAW) cancelStroke()
                 lassoPath.reset()
                 mode = Mode.NONE
@@ -739,9 +754,13 @@ class CanvasView(context: Context) : View(context) {
         when {
             tool == Tool.BRUSH || tool == Tool.ERASER || eraserTip || sideButton -> {
                 val erase = tool == Tool.ERASER || eraserTip || sideButton
-                val pr = if (pen) e.getPressure(idx) else 1f
+                val pr = if (pen) shapePressure(e.getPressure(idx)) else 1f
                 beginStroke(x, y, pr, erase)
                 mode = Mode.DRAW
+                if (holdToPick && !erase && !brushType.smudge) {
+                    holdPickX = x; holdPickY = y
+                    removeCallbacks(holdPick); postDelayed(holdPick, 600)
+                }
             }
             tool == Tool.PICKER -> {
                 pickAt(x, y); mode = Mode.PICK
@@ -768,10 +787,10 @@ class CanvasView(context: Context) : View(context) {
             Mode.DRAW -> {
                 for (h in 0 until e.historySize) {
                     val p = toDoc(e.getHistoricalX(idx, h), e.getHistoricalY(idx, h))
-                    strokeTo(p[0], p[1], if (pen) e.getHistoricalPressure(idx, h) else 1f)
+                    strokeTo(p[0], p[1], if (pen) shapePressure(e.getHistoricalPressure(idx, h)) else 1f)
                 }
                 val p = toDoc(e.getX(idx), e.getY(idx))
-                strokeTo(p[0], p[1], if (pen) e.getPressure(idx) else 1f)
+                strokeTo(p[0], p[1], if (pen) shapePressure(e.getPressure(idx)) else 1f)
                 flushDirty()
             }
             Mode.PICK -> if (tool == Tool.PICKER) {
@@ -1108,6 +1127,45 @@ class CanvasView(context: Context) : View(context) {
     // =====================================================================
     // 스포이드 / 채우기 / 올가미 / 도형
     // =====================================================================
+
+    private var holdPickX = 0f
+    private var holdPickY = 0f
+    /** 가만히 누르고 있으면: 방금 시작한 점을 취소하고 그 자리 색을 고름 */
+    private val holdPick = Runnable {
+        if (mode == Mode.DRAW && !tapMoved && stroking) {
+            cancelStroke()
+            pickAt(holdPickX, holdPickY)
+            mode = Mode.GESTURE_END
+            performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+            listener?.onMessage("색을 골랐어요 (길게 누르기 스포이드)")
+        }
+    }
+
+    // ---------- 브러시 크기 미리보기 원 ----------
+    private var previewSize = 0f
+    private var previewUntil = 0L
+    private val previewPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val hideRunnable = Runnable { invalidate() }
+
+    /** 크기를 바꾸는 동안 화면 가운데에 실제 굵기 원을 잠깐 보여 줌 (문서 픽셀 기준) */
+    fun showSizePreview(size: Float) {
+        previewSize = size
+        previewUntil = SystemClock.uptimeMillis() + 900
+        invalidate()
+        removeCallbacks(hideRunnable); postDelayed(hideRunnable, 950)
+    }
+
+    override fun dispatchDraw(canvas: Canvas) {
+        super.dispatchDraw(canvas)
+        if (previewSize > 0f && SystemClock.uptimeMillis() < previewUntil) {
+            val r = max(1.5f, previewSize * currentScale() / 2f)
+            val cx = width / 2f; val cy = height / 2f
+            previewPaint.strokeWidth = 3f; previewPaint.color = 0x99000000.toInt()
+            canvas.drawCircle(cx, cy, r, previewPaint)
+            previewPaint.strokeWidth = 1.5f; previewPaint.color = 0xFFFFFFFF.toInt()
+            canvas.drawCircle(cx, cy, r, previewPaint)
+        }
+    }
 
     private fun pickAt(x: Float, y: Float) {
         val c = compositePixel(x.toInt(), y.toInt()) or 0xFF000000.toInt()

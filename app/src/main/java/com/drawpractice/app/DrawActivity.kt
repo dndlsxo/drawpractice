@@ -8,6 +8,7 @@ import android.os.Build
 import android.os.Bundle
 import android.view.Gravity
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
@@ -132,8 +133,10 @@ class DrawActivity : Activity(), CanvasView.Listener {
         topLeft = glassBox()
         topLeft.addView(iconButton(R.drawable.ic_back, "갤러리로") { saveAndExit() })
         topLeft.addView(vDivider())
-        undoBtn = iconButton(R.drawable.ic_undo, "되돌리기") { cv.undo() }
-        redoBtn = iconButton(R.drawable.ic_redo, "다시 하기") { cv.redo() }
+        undoBtn = iconButton(R.drawable.ic_undo, "되돌리기") { if (!repeatFired) cv.undo() }
+        redoBtn = iconButton(R.drawable.ic_redo, "다시 하기") { if (!repeatFired) cv.redo() }
+        holdRepeat(undoBtn) { cv.undo() }
+        holdRepeat(redoBtn) { cv.redo() }
         topLeft.addView(undoBtn); topLeft.addView(redoBtn)
         root.addView(topLeft, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.START).apply {
             leftMargin = dp(16); topMargin = dp(16)
@@ -162,6 +165,34 @@ class DrawActivity : Activity(), CanvasView.Listener {
         })
     }
 
+    private var repeatFired = false
+
+    /** 버튼을 꾹 누르고 있으면 계속 반복 (되돌리기·다시 하기) */
+    @android.annotation.SuppressLint("ClickableViewAccessibility")
+    private fun holdRepeat(v: View, action: () -> Unit) {
+        val h = android.os.Handler(mainLooper)
+        var delay = 300L
+        val tick = object : Runnable {
+            override fun run() {
+                repeatFired = true
+                action()
+                v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+                delay = maxOf(60L, (delay * 0.8f).toLong())
+                h.postDelayed(this, delay)
+            }
+        }
+        v.setOnTouchListener { _, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> { repeatFired = false; delay = 300L; h.postDelayed(tick, 450) }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    h.removeCallbacks(tick)
+                    if (repeatFired) v.post { repeatFired = false }
+                }
+            }
+            false
+        }
+    }
+
     private fun updateStabChip() {
         if (this::stabChip.isInitialized) stabChip.text = "보정 ${(cv.stabilization * 100).toInt()}"
     }
@@ -182,13 +213,16 @@ class DrawActivity : Activity(), CanvasView.Listener {
             val size = sliderToSize(v)
             if (cv.tool == Tool.ERASER) cv.eraserSize = size else cv.brushSize = size
             sizeSlider.text = fmtSize(size)
+            cv.showSizePreview(size)
         }
+        sizeSlider.onValueTap = { sizeInput() }
         opacitySlider = VerticalSlider(this, "불투명")
         opacitySlider.onChange = { v ->
             val o = v.coerceIn(0.01f, 1f)
             if (cv.tool == Tool.ERASER) cv.eraserOpacity = o else cv.brushOpacity = o
             opacitySlider.text = "${(o * 100).toInt()}%"
         }
+        opacitySlider.onValueTap = { opacityInput() }
         leftBar.addView(sizeSlider, LinearLayout.LayoutParams(dp(52), dp(190)))
         leftBar.addView(opacitySlider, LinearLayout.LayoutParams(dp(52), dp(170)).apply { topMargin = dp(4) })
         val lp = FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.START or Gravity.CENTER_VERTICAL)
@@ -356,8 +390,24 @@ class DrawActivity : Activity(), CanvasView.Listener {
         BrushUi.picker(this, cv.brushType, cv.color) { setBrush(it) }
     }
 
+    private var perBrushSize = true
+
+    /** 브러시마다 크기·불투명도 기억 (id → "크기,불투명도") */
+    private fun brushMem(): org.json.JSONObject = try { org.json.JSONObject(prefs.str("brushSizes", "{}")) } catch (e: Exception) { org.json.JSONObject() }
+
     private fun setBrush(b: BrushType) {
+        if (perBrushSize && b.id != cv.brushType.id) {
+            val m = brushMem()
+            m.put(cv.brushType.id, "${cv.brushSize},${cv.brushOpacity}")
+            m.optString(b.id, "").split(',').let { parts ->
+                val sz = parts.getOrNull(0)?.toFloatOrNull(); val op = parts.getOrNull(1)?.toFloatOrNull()
+                if (sz != null) cv.brushSize = sz
+                if (op != null) cv.brushOpacity = op
+            }
+            prefs.put("brushSizes", m.toString())
+        }
         cv.brushType = b
+        syncSliders()
         if (cv.tool != Tool.BRUSH) selectTool(Tool.BRUSH)
         saveToolSettings()
         toast("브러시: ${b.label}")
@@ -439,6 +489,36 @@ class DrawActivity : Activity(), CanvasView.Listener {
         updateStabChip()
     }
 
+    /** 크기 숫자로 입력 (px) */
+    private fun sizeInput() {
+        val eraser = cv.tool == Tool.ERASER
+        val cur = if (eraser) cv.eraserSize else cv.brushSize
+        fun apply(v: Float) {
+            if (eraser) cv.eraserSize = v else cv.brushSize = v
+            syncSliders(); cv.showSizePreview(v)
+        }
+        NumberInput.show(this, if (eraser) "지우개 크기" else "브러시 크기", "px", cur, 0.5f, 400f, 1,
+            listOf(1f, 2f, 3f, 5f, 8f, 12f, 20f, 30f, 50f, 100f), favKey = if (eraser) "favEraserSizes" else "favBrushSizes",
+            onLive = { apply(it) }) { apply(it); saveToolSettings() }
+    }
+
+    /** 불투명도 숫자로 입력 (%) */
+    private fun opacityInput() {
+        val eraser = cv.tool == Tool.ERASER
+        val cur = (if (eraser) cv.eraserOpacity else cv.brushOpacity) * 100f
+        fun apply(v: Float) {
+            val o = (v / 100f).coerceIn(0.01f, 1f)
+            if (eraser) cv.eraserOpacity = o else cv.brushOpacity = o
+            syncSliders()
+        }
+        NumberInput.show(this, if (eraser) "지우개 진하기" else "브러시 불투명도", "%", cur, 1f, 100f, 0,
+            listOf(10f, 25f, 50f, 75f, 100f), favKey = "favOpacities", onLive = { apply(it) }) { apply(it); saveToolSettings() }
+    }
+
+    private fun pressureDialog() {
+        PressureUi.show(this, cv) { saveToolSettings(); toast("필압 세기 ${(cv.pressureStrength * 100).toInt()}") }
+    }
+
     private fun openColor() {
         ColorDialog.show(this, cv.color) { c ->
             cv.color = c
@@ -458,14 +538,25 @@ class DrawActivity : Activity(), CanvasView.Listener {
                 brow.addView(toolButton("브러시 고르기 (${BrushType.values().size}종)") { openBrushPicker() })
                 brow.addView(toolButton("이 브러시 편집") { BrushUi.editor(this, cv.brushType, cv.color) { setBrush(it) } })
                 box.addView(brow)
+                val qrow = hbox()
+                qrow.addView(toolButton("크기 ${fmtSize(cv.brushSize)}px 입력") { sizeInput() })
+                qrow.addView(toolButton("불투명도 ${(cv.brushOpacity * 100).toInt()}% 입력") { opacityInput() })
+                qrow.addView(toolButton("필압 설정 (세기 ${(cv.pressureStrength * 100).toInt()})") { pressureDialog() })
+                box.addView(qrow)
                 seekRow(box, "손떨림 보정", 100, (cv.stabilization * 100).toInt(), { "$it" }) { cv.stabilization = it / 100f; updateStabChip() }
                 checkRow(box, "필압으로 굵기 조절", cv.pressureSize) { cv.pressureSize = it }
                 checkRow(box, "필압으로 진하기 조절", cv.pressureOpacity) { cv.pressureOpacity = it }
                 checkRow(box, "S펜으로만 그리기 (손가락은 화면 이동)", cv.stylusOnly) { cv.stylusOnly = it }
-                box.addView(label("팁: 손떨림 보정은 0~20이 연습에 좋아요. S펜 옆 버튼을 누른 채 그리면 지우개가 돼요.", 11f, C_TEXT2))
+                checkRow(box, "펜을 가만히 누르고 있으면 스포이드", cv.holdToPick) { cv.holdToPick = it }
+                checkRow(box, "브러시마다 크기·불투명도 따로 기억", perBrushSize) { perBrushSize = it; prefs.put("perBrushSize", it) }
+                box.addView(label("팁: 왼쪽 슬라이더 아래 숫자를 누르면 직접 입력할 수 있어요. 손떨림 보정은 0~20이 연습에 좋아요. S펜 옆 버튼을 누른 채 그리면 지우개가 돼요.", 12f, C_TEXT2))
             }
             Tool.ERASER -> {
                 title = "지우개 설정"
+                val qrow = hbox()
+                qrow.addView(toolButton("크기 ${fmtSize(cv.eraserSize)}px 입력") { sizeInput() })
+                qrow.addView(toolButton("진하기 ${(cv.eraserOpacity * 100).toInt()}% 입력") { opacityInput() })
+                box.addView(qrow)
                 checkRow(box, "부드러운 가장자리", cv.eraserSoft) { cv.eraserSoft = it }
                 checkRow(box, "필압으로 굵기 조절", cv.pressureSize) { cv.pressureSize = it }
             }
@@ -596,6 +687,12 @@ class DrawActivity : Activity(), CanvasView.Listener {
             I(R.drawable.ic_edit, "그림 이름 바꾸기", false, false) { ColorDialog.askText(this, "그림 이름", meta.name) { meta.name = it; modified = true } },
             I(R.drawable.ic_adjust, "캔버스 배경색 바꾸기", false, false) { ColorDialog.show(this, cv.doc.bgColor, "캔버스 배경색") { cv.setBackground(it) } },
             I(R.drawable.ic_pen, "S펜으로만 그리기", false, cv.stylusOnly) { cv.stylusOnly = !cv.stylusOnly; saveToolSettings() },
+            I(R.drawable.ic_wave, "필압 설정 (세기 ${(cv.pressureStrength * 100).toInt()})", false, false) { pressureDialog() },
+            I(R.drawable.ic_drop, "펜을 길게 누르면 스포이드", false, cv.holdToPick) { cv.holdToPick = !cv.holdToPick; saveToolSettings() },
+            I(R.drawable.ic_undo, "볼륨 버튼: 아래=되돌리기, 위=다시", false, volumeKeys) {
+                volumeKeys = !volumeKeys; prefs.put("volumeKeys", volumeKeys)
+                toast(if (volumeKeys) "볼륨 버튼으로 되돌리기·다시 하기를 켰어요" else "볼륨 버튼을 원래대로 돌렸어요")
+            },
             I(R.drawable.ic_rotate, "화면 확대·회전 초기화", false, false) { cv.flipped = false; flipBtn.setActive(false); cv.fitToView() },
             I(R.drawable.ic_film, if (cv.doc.anim.enabled) "애니메이션 모드 끄기" else "애니메이션 모드 켜기 (레이어 = 프레임)", false, cv.doc.anim.enabled) {
                 cv.setAnimation(!cv.doc.anim.enabled)
@@ -636,6 +733,17 @@ class DrawActivity : Activity(), CanvasView.Listener {
             [S펜]
             • 옆 버튼을 누른 채 그리기: 지우개
             • 화면 위에 펜을 띄우면 브러시 크기 원이 보여요
+            • 펜을 한 자리에 0.6초 가만히 누르고 있으면 그 자리 색을 골라요 (끌 수 있어요)
+            • 필압 세기는 브러시 설정 또는 더 보기 → 필압 설정에서 시험 칸에 그어 보며 맞출 수 있어요
+
+            [크기·불투명도]
+            • 왼쪽 슬라이더를 끄는 동안 화면 가운데에 실제 굵기 원이 보여요
+            • 슬라이더 아래 숫자를 누르면 숫자로 직접 입력, 자주 쓰는 값은 즐겨찾기에 저장
+            • 브러시를 바꾸면 그 브러시에서 쓰던 크기·불투명도로 돌아가요
+
+            [되돌리기]
+            • 되돌리기·다시 버튼을 꾹 누르고 있으면 계속 되돌아가요 (점점 빨라짐)
+            • 더 보기 메뉴에서 켜면 볼륨 아래 = 되돌리기, 볼륨 위 = 다시
 
             [도구]
             • 선택된 도구 버튼을 한 번 더 누르면 설정이 열려요 (브러시는 브러시 고르기 창)
@@ -646,7 +754,7 @@ class DrawActivity : Activity(), CanvasView.Listener {
             • B 브러시, E 지우개, G 채우기, I 스포이드, U 도형, V 벡터 편집
             • [ ] 크기, - = 불투명도, F 좌우 반전, 0 화면 맞춤, L 레이어 창
             • 애니메이션: 스페이스 재생, , . 이전/다음 프레임
-            • ⋮ 메뉴 → '키보드 단축키 설정'에서 원하는 키로 바꿀 수 있어요
+            • 더 보기 메뉴 → '키보드 단축키 설정'에서 원하는 키로 바꿀 수 있어요
         """.trimIndent()
         AlertDialog.Builder(this).setTitle("사용법").setMessage(msg).setPositiveButton("확인", null).show()
     }
@@ -747,6 +855,10 @@ class DrawActivity : Activity(), CanvasView.Listener {
         cv.stabilization = prefs.float("stabilization", 0.15f)
         cv.pressureSize = prefs.bool("pressureSize", true)
         cv.pressureOpacity = prefs.bool("pressureOpacity", false)
+        cv.pressureStrength = prefs.float("pressureStrength", 0.5f)
+        cv.holdToPick = prefs.bool("holdToPick", true)
+        perBrushSize = prefs.bool("perBrushSize", true)
+        volumeKeys = prefs.bool("volumeKeys", false)
         cv.stylusOnly = prefs.bool("stylusOnly", true)
         cv.color = prefs.int("color", 0xFF000000.toInt())
         Brushes.load(this)
@@ -766,6 +878,8 @@ class DrawActivity : Activity(), CanvasView.Listener {
         prefs.put("stabilization", cv.stabilization)
         prefs.put("pressureSize", cv.pressureSize)
         prefs.put("pressureOpacity", cv.pressureOpacity)
+        prefs.put("pressureStrength", cv.pressureStrength)
+        prefs.put("holdToPick", cv.holdToPick)
         prefs.put("stylusOnly", cv.stylusOnly)
         prefs.put("color", cv.color)
         prefs.put("brushType", cv.brushType.id)
@@ -839,7 +953,13 @@ class DrawActivity : Activity(), CanvasView.Listener {
     // 키보드 단축키
     // =====================================================================
 
+    private var volumeKeys = false
+
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        if (volumeKeys && loaded && (keyCode == KeyEvent.KEYCODE_VOLUME_DOWN || keyCode == KeyEvent.KEYCODE_VOLUME_UP)) {
+            if (keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) cv.undo() else cv.redo()
+            return true
+        }
         if (!loaded || Shortcuts.isModifierOnly(keyCode)) return super.onKeyDown(keyCode, event)
         val action = Shortcuts.lookup(shortcutMap, Shortcuts.specOf(event)) ?: return super.onKeyDown(keyCode, event)
         runShortcut(action)
