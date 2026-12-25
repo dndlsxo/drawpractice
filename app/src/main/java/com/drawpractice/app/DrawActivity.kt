@@ -277,11 +277,13 @@ class DrawActivity : Activity(), CanvasView.Listener {
 
     /** 도구 전체: 도크에 없는 도구와 기능 */
     private fun openToolGrid() {
+        cv.finishShapeEdit()
         val tiles = mutableListOf<GlassGrid.Tile>()
         for (t in gridTools) tiles.add(GlassGrid.Tile(toolIcons.getValue(t), toolNames.getValue(t), cv.tool == t) {
             if (cv.tool == t) toolSettings(t) else selectTool(t)
         })
         tiles.add(GlassGrid.Tile(R.drawable.ic_sym, "대칭 자", cv.symmetry != Symmetry.NONE) { symmetryDialog() })
+        tiles.add(GlassGrid.Tile(R.drawable.ic_guide, "안내선·투시", cv.guide != GuideType.NONE) { guideDialog() })
         tiles.add(GlassGrid.Tile(R.drawable.ic_move, "변형") { if (loaded) cv.beginTransform() })
         tiles.add(GlassGrid.Tile(R.drawable.ic_filter, "필터") { if (loaded) FilterUi.filterMenu(this, cv) })
         tiles.add(GlassGrid.Tile(R.drawable.ic_photo, "사진 넣기") { if (loaded) pickImport() })
@@ -332,6 +334,93 @@ class DrawActivity : Activity(), CanvasView.Listener {
         )
         // 적용·취소 버튼 강조
         for (i in 0 until tfBar.childCount) (tfBar.getChildAt(i) as? Button)?.let { if (it.text == "✓ 적용") it.setActive(true) }
+
+        // 도형 편집 막대 (빠른 도형·도형 도구)
+        shapeBar = floatingBar(
+            "도형:" to {},
+            "종류 바꾸기" to { shapeKindMenu() },
+            "반듯하게" to { cv.shapePerfect() },
+            "채우기" to { cv.shapeToggleFill() },
+            "✓ 완료" to { cv.finishShapeEdit() },
+            "✕ 취소" to { cv.cancelShapeEdit() },
+        )
+        shapeLabel = shapeBar.getChildAt(0) as TextView
+        for (i in 0 until shapeBar.childCount) (shapeBar.getChildAt(i) as? Button)?.let {
+            when (it.text) { "✓ 완료" -> it.setActive(true); "종류 바꾸기" -> shapeKindBtn = it; "채우기" -> shapeFillBtn = it }
+        }
+        guideBar = floatingBar(
+            "소실점(파란 점)을 끌어서 옮기세요:" to {},
+            "✓ 완료" to { cv.guideEditing = false },
+        )
+        for (i in 0 until guideBar.childCount) (guideBar.getChildAt(i) as? Button)?.setActive(true)
+    }
+
+    private lateinit var shapeBar: LinearLayout
+    private lateinit var shapeLabel: TextView
+    private var shapeKindBtn: Button? = null
+    private var shapeFillBtn: Button? = null
+    private lateinit var guideBar: LinearLayout
+
+    private fun shapeKindMenu() {
+        val I = GlassMenu::Item
+        val ic = R.drawable.ic_shape
+        val cur = cv.shapeLabel()
+        val items = listOf(
+            I(ic, "직선", false, cur == "직선") { cv.shapeConvert(QKind.LINE) },
+            I(ic, "호 (휘어진 선)", false, cur == "호") { cv.shapeConvert(QKind.ARC) },
+            I(ic, "꺾은선", false, cur == "꺾은선") { cv.shapeConvert(QKind.POLYLINE) },
+            I(ic, "원", false, cur == "원") { cv.shapeConvert(QKind.ELLIPSE, circle = true) },
+            I(ic, "타원", false, cur == "타원") { cv.shapeConvert(QKind.ELLIPSE) },
+            I(ic, "삼각형", false, cur == "삼각형") { cv.shapeConvert(QKind.TRIANGLE) },
+            I(ic, "사각형", false, cur == "사각형") { cv.shapeConvert(QKind.QUAD) },
+            I(ic, "오각형", false, cur == "5각형") { cv.shapeConvert(QKind.POLYGON, 5) },
+            I(ic, "육각형", false, cur == "6각형") { cv.shapeConvert(QKind.POLYGON, 6) },
+        )
+        GlassMenu.show(shapeKindBtn ?: shapeBar, items, "도형 종류")
+    }
+
+    override fun onShapeEditChanged(active: Boolean) {
+        if (!this::shapeBar.isInitialized) return
+        shapeBar.visibility = if (active) View.VISIBLE else View.GONE
+        if (active) {
+            shapeLabel.text = cv.shapeLabel()
+            shapeFillBtn?.visibility = if (cv.shapeCanFill()) View.VISIBLE else View.GONE
+            shapeFillBtn?.setActive(cv.shapeFilled())
+            if (!shapeTipShown) {
+                shapeTipShown = true
+                prefs.put("shapeTipShown", true)
+                toast("손잡이를 끌어 모양을, 가운데를 끌어 위치를 바꿔요. 다른 곳에 그리면 확정돼요")
+            }
+        }
+    }
+
+    private var shapeTipShown = false
+
+    override fun onGuideEditChanged(active: Boolean) {
+        if (this::guideBar.isInitialized) guideBar.visibility = if (active) View.VISIBLE else View.GONE
+    }
+
+    // ---------- 화면 정리 (네 손가락 톡) ----------
+    private var uiHidden = false
+    private var showUiDot: View? = null
+
+    override fun onToggleUi() = setUiHidden(!uiHidden)
+
+    private fun setUiHidden(hide: Boolean) {
+        uiHidden = hide
+        val vis = if (hide) View.GONE else View.VISIBLE
+        for (v in listOf<View>(topLeft, topRight, leftBar, dock)) v.visibility = vis
+        if (hide && layersPanel.visibility == View.VISIBLE) toggleLayers()
+        if (hide) {
+            val dot = iconButton(R.drawable.ic_hide, "도구 보이기", 40) { setUiHidden(false) }
+            dot.alpha = 0.45f
+            dot.background = ovalBg(0x66000000)
+            root.addView(dot, FrameLayout.LayoutParams(dp(40), dp(40), Gravity.TOP or Gravity.START).apply { leftMargin = dp(12); topMargin = dp(12) })
+            showUiDot = dot
+            toast("네 손가락으로 한 번 더 톡 하면 도구가 다시 보여요")
+        } else {
+            showUiDot?.let { root.removeView(it) }; showUiDot = null
+        }
     }
 
     @Suppress("DEPRECATION")
@@ -548,6 +637,10 @@ class DrawActivity : Activity(), CanvasView.Listener {
                 checkRow(box, "필압으로 진하기 조절", cv.pressureOpacity) { cv.pressureOpacity = it }
                 checkRow(box, "S펜으로만 그리기 (손가락은 화면 이동)", cv.stylusOnly) { cv.stylusOnly = it }
                 checkRow(box, "펜을 가만히 누르고 있으면 스포이드", cv.holdToPick) { cv.holdToPick = it }
+                checkRow(box, "선을 그리고 펜을 멈추면 반듯한 도형으로 (빠른 도형)", cv.quickShape) { cv.quickShape = it }
+                seekRow(box, "빠른 도형: 멈추는 시간", 90, ((cv.quickShapeDelay - 300) / 10).toInt(), { "${(it * 10 + 300) / 1000f}초" }) { cv.quickShapeDelay = 300L + it * 10L }
+                seekRow(box, "선 시작 가늘게", 100, (cv.taperStart * 100).toInt(), { if (it == 0) "끔" else "$it" }) { cv.taperStart = it / 100f }
+                seekRow(box, "선 끝 가늘게", 100, (cv.taperEnd * 100).toInt(), { if (it == 0) "끔" else "$it" }) { cv.taperEnd = it / 100f }
                 checkRow(box, "브러시마다 크기·불투명도 따로 기억", perBrushSize) { perBrushSize = it; prefs.put("perBrushSize", it) }
                 box.addView(label("팁: 왼쪽 슬라이더 아래 숫자를 누르면 직접 입력할 수 있어요. 손떨림 보정은 0~20이 연습에 좋아요. S펜 옆 버튼을 누른 채 그리면 지우개가 돼요.", 12f, C_TEXT2))
             }
@@ -564,6 +657,8 @@ class DrawActivity : Activity(), CanvasView.Listener {
                 title = "채우기 설정"
                 seekRow(box, "허용 범위", 100, cv.fillTolerance, { "$it" }) { cv.fillTolerance = it }
                 checkRow(box, "모든 레이어를 보고 채우기 (선화 레이어가 따로 있을 때)", cv.fillReferenceAll) { cv.fillReferenceAll = it }
+                seekRow(box, "틈 메우기", 20, cv.fillGapClose, { if (it == 0) "끔" else "${it}px" }) { cv.fillGapClose = it }
+                box.addView(label("틈 메우기: 선이 살짝 끊겨 있어도 그 틈을 막고 안쪽만 칠해요. 칠이 새어 나가면 숫자를 올리세요.", 12f, C_TEXT2))
                 box.addView(label("채움 진하기는 왼쪽 불투명 슬라이더를 따라요.", 12f, C_TEXT2))
             }
             Tool.SHAPE -> {
@@ -578,7 +673,7 @@ class DrawActivity : Activity(), CanvasView.Listener {
                 group.setOnCheckedChangeListener { _, id -> cv.shapeType = ShapeType.values()[id - 2000] }
                 box.addView(group)
                 checkRow(box, "안을 채우기 (사각형·타원)", cv.shapeFill) { cv.shapeFill = it }
-                box.addView(label("테두리는 지금 브러시 종류와 크기로 그려져요.", 11f, C_TEXT2))
+                box.addView(label("테두리는 지금 브러시 종류와 크기로 그려져요. 그린 뒤 손잡이로 모양·위치·회전을 고치고, 위쪽 막대에서 종류를 바꾸거나 반듯하게 맞출 수 있어요.", 11f, C_TEXT2))
             }
             Tool.SELECT -> {
                 title = "선택"
@@ -589,6 +684,8 @@ class DrawActivity : Activity(), CanvasView.Listener {
                 g.check(6000 + cv.selectShape.ordinal)
                 g.setOnCheckedChangeListener { _, id -> cv.selectShape = SelectShape.values()[id - 6000] }
                 box.addView(g)
+                seekRow(box, "자동 선택 허용 범위", 100, cv.wandTolerance, { "$it" }) { cv.wandTolerance = it }
+                box.addView(label("자동 선택: 누른 곳과 비슷한 색으로 이어진 곳을 한 번에 골라요. '모든 레이어를 보고 채우기' 설정을 같이 따라요.", 12f, C_TEXT2))
                 box.addView(label("선택 영역이 있으면 브러시·채우기가 그 안에만 칠해져요.\n위쪽에 뜨는 막대에서 변형(이동·크기·회전)·지우기·복사를 할 수 있어요. 빈 곳을 짧게 누르면 선택이 풀려요.", 12f, C_TEXT2))
             }
             Tool.TEXT -> {
@@ -630,16 +727,46 @@ class DrawActivity : Activity(), CanvasView.Listener {
     }
 
     private fun toggleLayers() {
+        cv.finishShapeEdit()
         if (layersPanel.visibility == View.VISIBLE) layersPanel.visibility = View.GONE
         else { layersPanel.visibility = View.VISIBLE; layersPanel.refresh() }
         // 위에 뜨는 막대가 레이어 창에 가리지 않게 왼쪽으로 비켜 줌
         val shift = if (layersPanel.visibility == View.VISIBLE) dp(350) else 0
         for (v in floatingScrolls + listOf<View>(vectorBar)) {
+            if (v.parent !== root) continue
             val lp = v.layoutParams as FrameLayout.LayoutParams
             lp.rightMargin = shift; lp.leftMargin = if (shift > 0) dp(88) else 0
             v.layoutParams = lp
         }
     }
+
+    private fun guideDialog() {
+        val box = vbox(20)
+        val group = android.widget.RadioGroup(this)
+        GuideType.values().forEachIndexed { i, g ->
+            val rb = android.widget.RadioButton(this)
+            rb.text = g.label; rb.id = 7000 + i; rb.setTextColor(C_TEXT)
+            group.addView(rb)
+        }
+        group.check(7000 + cv.guide.ordinal)
+        group.setOnCheckedChangeListener { _, id -> cv.guide = GuideType.values()[id - 7000] }
+        box.addView(group)
+        seekRow(box, "격자 간격", 390, (cv.guideSize - 10).toInt().coerceIn(0, 390), { "${it + 10}px" }) { cv.guideSize = it + 10f; cv.invalidate() }
+        checkRow(box, "그리기 보조: 선을 안내선 방향으로 곧게", cv.guideAssist) { cv.guideAssist = it }
+        val row = hbox()
+        row.addView(toolButton("소실점 옮기기") {
+            if (cv.guide != GuideType.PERSP1 && cv.guide != GuideType.PERSP2) cv.guide = GuideType.PERSP2
+            cv.guideEditing = true
+            dlg?.dismiss()
+        })
+        box.addView(row)
+        box.addView(label("그리기 보조를 켜면 선을 긋기 시작한 방향과 가장 가까운 안내선(가로·세로·소실점 쪽)으로 곧게 그려져요. 투시는 소실점이 캔버스 밖에 있어도 돼요 (화면을 줄이면 보여요).", 12f, C_TEXT2))
+        val scroll = android.widget.ScrollView(this); scroll.addView(box)
+        dlg = AlertDialog.Builder(this).setTitle("안내선·투시 자").setView(scroll)
+            .setPositiveButton("닫기", null).setOnDismissListener { saveToolSettings(); dlg = null }.show()
+    }
+
+    private var dlg: AlertDialog? = null
 
     private fun toggleReference() {
         val p = refPanel
@@ -679,9 +806,11 @@ class DrawActivity : Activity(), CanvasView.Listener {
     }
 
     private fun menu() {
+        cv.finishShapeEdit()
         val I = GlassMenu::Item
         val items = listOf(
             I(R.drawable.ic_fit, "화면 맞춤", false, false) { cv.fitToView() },
+            I(R.drawable.ic_hide, "도구 숨기기 (네 손가락 톡)", false, false) { setUiHidden(true) },
             I(R.drawable.ic_save, "저장", false, false) { save { toast("저장했어요") } },
             I(R.drawable.ic_share, "내보내기", false, false) { exportDialog() },
             I(R.drawable.ic_edit, "그림 이름 바꾸기", false, false) { ColorDialog.askText(this, "그림 이름", meta.name) { meta.name = it; modified = true } },
@@ -689,6 +818,11 @@ class DrawActivity : Activity(), CanvasView.Listener {
             I(R.drawable.ic_pen, "S펜으로만 그리기", false, cv.stylusOnly) { cv.stylusOnly = !cv.stylusOnly; saveToolSettings() },
             I(R.drawable.ic_wave, "필압 설정 (세기 ${(cv.pressureStrength * 100).toInt()})", false, false) { pressureDialog() },
             I(R.drawable.ic_drop, "펜을 길게 누르면 스포이드", false, cv.holdToPick) { cv.holdToPick = !cv.holdToPick; saveToolSettings() },
+            I(R.drawable.ic_shape, "그리고 멈추면 도형 (빠른 도형)", false, cv.quickShape) {
+                cv.quickShape = !cv.quickShape; saveToolSettings()
+                toast(if (cv.quickShape) "선을 그리고 펜을 잠깐 멈추면 반듯한 도형이 돼요" else "빠른 도형을 껐어요")
+            },
+            I(R.drawable.ic_guide, "안내선·투시 자", false, cv.guide != GuideType.NONE) { guideDialog() },
             I(R.drawable.ic_undo, "볼륨 버튼: 아래=되돌리기, 위=다시", false, volumeKeys) {
                 volumeKeys = !volumeKeys; prefs.put("volumeKeys", volumeKeys)
                 toast(if (volumeKeys) "볼륨 버튼으로 되돌리기·다시 하기를 켰어요" else "볼륨 버튼을 원래대로 돌렸어요")
@@ -728,6 +862,8 @@ class DrawActivity : Activity(), CanvasView.Listener {
             • 두 손가락 벌리기/돌리기/끌기: 확대·회전·이동 (0도 근처에서 자동으로 바로 맞춰짐)
             • 두 손가락 톡: 실행 취소
             • 세 손가락 톡: 다시 실행
+            • 두 손가락을 대고 가만히 있기: 계속 되돌리기 (점점 빨라짐)
+            • 네 손가락 톡: 도구 숨기기/보이기 (그림만 크게 보기)
             • S펜만 그리기가 켜져 있으면 한 손가락은 화면 이동
 
             [S펜]
@@ -735,6 +871,20 @@ class DrawActivity : Activity(), CanvasView.Listener {
             • 화면 위에 펜을 띄우면 브러시 크기 원이 보여요
             • 펜을 한 자리에 0.6초 가만히 누르고 있으면 그 자리 색을 골라요 (끌 수 있어요)
             • 필압 세기는 브러시 설정 또는 더 보기 → 필압 설정에서 시험 칸에 그어 보며 맞출 수 있어요
+
+            [빠른 도형]
+            • 선·원·사각형을 대충 그리고 펜을 떼지 말고 잠깐 멈추면 반듯한 도형이 돼요
+            • 그대로 펜을 움직이면 크기·회전(선은 끝점) 조절, 다른 손가락을 화면에 대면 정원·정사각형처럼 반듯하게
+            • 펜을 떼면 손잡이가 나와요: 손잡이 = 모양, 가운데 = 이동, 위쪽 파란 점 = 회전
+            • 위쪽 막대에서 종류 바꾸기·반듯하게·채우기·완료·취소. 다른 곳에 그리면 자동으로 확정돼요
+            • 도형 도구로 그린 직선·사각형·타원도 똑같이 고칠 수 있어요
+
+            [더 많은 도구]
+            • 스포이드는 링으로 위쪽 = 새 색, 아래쪽 = 원래 색을 보여 줘요 (길게 눌러 스포이드도 끌면서 고르기)
+            • 선택 → 자동 선택: 누른 곳과 같은 색 영역을 한 번에 선택
+            • 채우기 설정 → 틈 메우기: 선이 조금 끊겨 있어도 새지 않게 칠해요
+            • 브러시 설정 → 선 시작/끝 가늘게: 손을 떼면 선 양 끝이 붓처럼 가늘어져요
+            • 도구 → 안내선·투시: 격자, 등각, 1점·2점 투시 + 그리기 보조(곧은 선)
 
             [크기·불투명도]
             • 왼쪽 슬라이더를 끄는 동안 화면 가운데에 실제 굵기 원이 보여요
@@ -768,6 +918,7 @@ class DrawActivity : Activity(), CanvasView.Listener {
 
     private fun export(withBg: Boolean) {
         if (!loaded) return
+        cv.finishShapeEdit()
         cv.inputLocked = true
         toast("내보내는 중…")
         Thread {
@@ -790,6 +941,7 @@ class DrawActivity : Activity(), CanvasView.Listener {
 
     private fun save(then: (() -> Unit)?) {
         if (!loaded) { then?.invoke(); return }
+        cv.finishShapeEdit()
         if (saving) return
         saving = true
         cv.inputLocked = true
@@ -865,6 +1017,15 @@ class DrawActivity : Activity(), CanvasView.Listener {
         cv.brushType = Brushes.byId(prefs.str("brushType", "PEN")) ?: BrushType.PEN
         cv.fillTolerance = prefs.int("fillTolerance", 25)
         cv.fillReferenceAll = prefs.bool("fillRefAll2", true)
+        cv.fillGapClose = prefs.int("fillGap", 0)
+        cv.wandTolerance = prefs.int("wandTolerance", 25)
+        cv.quickShape = prefs.bool("quickShape", true)
+        cv.quickShapeDelay = prefs.int("quickShapeDelay", 550).toLong()
+        cv.taperStart = prefs.float("taperStart", 0f)
+        cv.taperEnd = prefs.float("taperEnd", 0f)
+        cv.guideSize = prefs.float("guideSize", 120f)
+        cv.guideAssist = prefs.bool("guideAssist", false)
+        shapeTipShown = prefs.bool("shapeTipShown", false)
         val t = try { Tool.valueOf(prefs.str("tool", "BRUSH")) } catch (e: Exception) { Tool.BRUSH }
         selectTool(if (t == Tool.PICKER) Tool.BRUSH else t)
     }
@@ -885,6 +1046,14 @@ class DrawActivity : Activity(), CanvasView.Listener {
         prefs.put("brushType", cv.brushType.id)
         prefs.put("fillTolerance", cv.fillTolerance)
         prefs.put("fillRefAll2", cv.fillReferenceAll)
+        prefs.put("fillGap", cv.fillGapClose)
+        prefs.put("wandTolerance", cv.wandTolerance)
+        prefs.put("quickShape", cv.quickShape)
+        prefs.put("quickShapeDelay", cv.quickShapeDelay.toInt())
+        prefs.put("taperStart", cv.taperStart)
+        prefs.put("taperEnd", cv.taperEnd)
+        prefs.put("guideSize", cv.guideSize)
+        prefs.put("guideAssist", cv.guideAssist)
     }
 
     // =====================================================================

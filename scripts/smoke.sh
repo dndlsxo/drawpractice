@@ -251,6 +251,20 @@ tap_text "12px"; sleep 1; tap_text "적용"; sleep 1; shot 55_size_applied
 tap_text "레이어"
 tap_text "브러시"
 
+step "14-11. 빠른 도형 · 도형 편집 · 안내선"
+adb shell "input stylus motionevent DOWN $((CX - 150)) $((CY + 120)); input stylus motionevent MOVE $((CX - 40)) $((CY + 112)); input stylus motionevent MOVE $((CX + 150)) $((CY + 128)); sleep 1.5; input stylus motionevent UP $((CX + 150)) $((CY + 128))"
+sleep 1; shot 56_quickshape_edit
+tap_text "반듯하게"; sleep 1; shot 57_quickshape_perfect
+tap_text "종류 바꾸기"; sleep 1; shot 58_shape_kinds
+tap_text "원"; sleep 1; shot 59_shape_circle
+tap_text "✓ 완료"; sleep 1
+tap_text "도구"; tap_text "안내선·투시"; sleep 1; shot 60_guide_dialog
+tap_text "2점 투시"; tap_text "소실점 옮기기"; sleep 1; shot 61_guide_edit
+tap_text "✓ 완료"; sleep 1
+tap_text "도구"; tap_text "안내선·투시"; tap_text "끄기"; tap_text "닫기"
+tap_text "더 보기"; tap_text "도구 숨기기*"; sleep 1; shot 62_ui_hidden
+tap_text "도구 보이기"; sleep 1; shot 63_ui_shown
+
 step "15. 갤러리로 돌아가기 (자동 저장)"
 tap_text "갤러리로"; sleep 4; shot 24_gallery_saved
 

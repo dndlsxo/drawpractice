@@ -31,7 +31,8 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 enum class Tool { BRUSH, ERASER, FILL, LASSO_FILL, LASSO_ERASE, SHAPE, PICKER, VECTOR_EDIT, SELECT, TEXT }
-enum class SelectShape(val label: String) { RECT("사각형"), LASSO("올가미") }
+enum class SelectShape(val label: String) { RECT("사각형"), LASSO("올가미"), WAND("자동 선택 (같은 색 영역)") }
+enum class GuideType(val label: String) { NONE("끄기"), GRID("격자"), ISO("등각 격자 (아이소메트릭)"), PERSP1("1점 투시"), PERSP2("2점 투시") }
 enum class Symmetry(val label: String) { NONE("없음"), MIRROR_X("좌우 대칭"), MIRROR_Y("상하 대칭"), QUAD("4방향 대칭"), RADIAL("방사 대칭") }
 enum class ShapeType(val label: String) { LINE("직선"), RECT("사각형"), ELLIPSE("타원") }
 
@@ -49,6 +50,9 @@ class CanvasView(context: Context) : View(context) {
         fun onSelectionChanged(has: Boolean) {}
         fun onTransformChanged(active: Boolean) {}
         fun onTextRequest(x: Float, y: Float) {}
+        fun onShapeEditChanged(active: Boolean) {}
+        fun onToggleUi() {}
+        fun onGuideEditChanged(active: Boolean) {}
     }
 
     var listener: Listener? = null
@@ -58,14 +62,20 @@ class CanvasView(context: Context) : View(context) {
 
     // ---------- 도구 상태 ----------
     var tool = Tool.BRUSH
-        set(v) { field = v; lassoPath.reset(); invalidate() }
+        set(v) { if (v != field && shapeEdit != null) finishShapeEdit(); field = v; lassoPath.reset(); invalidate() }
     var brushType = BrushType.PEN
+        set(v) { field = v; restyleShape() }
     var brushSize = 10f
+        set(v) { field = v; restyleShape() }
     var brushOpacity = 1f
+        set(v) { field = v; restyleShape() }
     var eraserSize = 40f
+        set(v) { field = v; restyleShape() }
     var eraserOpacity = 1f
+        set(v) { field = v; restyleShape() }
     var eraserSoft = false
     var color = Color.BLACK
+        set(v) { field = v; restyleShape() }
     var stabilization = 0.25f
     var stylusOnly = true
     var pressureSize = true
@@ -86,6 +96,10 @@ class CanvasView(context: Context) : View(context) {
     var shapeType = ShapeType.LINE
     var shapeFill = false
     var fillTolerance = 25
+    /** 채우기 틈 메우기 (선 사이 틈을 몇 픽셀까지 막고 채울지, 0 = 끔) */
+    var fillGapClose = 0
+    /** 자동 선택 허용 범위 */
+    var wandTolerance = 25
     /** 채우기 경계를 모든 레이어 기준으로 찾음 (선화와 색칠 레이어가 따로일 때 자연스러움) */
     var fillReferenceAll = true
     var flipped = false
@@ -128,7 +142,7 @@ class CanvasView(context: Context) : View(context) {
     private var fitted = false
 
     // ---------- 입력 ----------
-    private enum class Mode { NONE, DRAW, PAN, GESTURE, GESTURE_END, PATH, PICK, VEDIT, TF }
+    private enum class Mode { NONE, DRAW, PAN, GESTURE, GESTURE_END, PATH, PICK, VEDIT, TF, SHAPE, GUIDE }
     private var mode = Mode.NONE
     private var drawPointerId = -1
     private var strokeIsEraser = false
@@ -567,6 +581,8 @@ class CanvasView(context: Context) : View(context) {
         }
         drawSelection(canvas, sc)
         if (transforming) drawTransformHandles(canvas, sc)
+        drawGuides(canvas, sc)
+        shapeEdit?.let { drawShapeHandles(canvas, sc, it) }
 
         // 브러시 크기 커서 (펜이 화면 위에 떠 있을 때)
         if (!hoverX.isNaN() && (tool == Tool.BRUSH || tool == Tool.ERASER)) {
@@ -624,6 +640,23 @@ class CanvasView(context: Context) : View(context) {
                 tapDownX[0] = e.x; tapDownY[0] = e.y
                 val pen = isPen(e, 0)
                 if (inputLocked) { mode = Mode.GESTURE_END; return true }
+                if (guideEditing) {
+                    val g = guideHitTest(e.x, e.y)
+                    if (g >= 0) {
+                        guideDrag = g; drawPointerId = e.getPointerId(0); mode = Mode.GUIDE; return true
+                    }
+                    if (pen || !stylusOnly) { mode = Mode.GESTURE_END; return true }
+                }
+                if (shapeEdit != null) {
+                    val hit = shapeHitTest(e.x, e.y)
+                    if (hit != SH_NONE) {
+                        val p = toDoc(e.x, e.y)
+                        beginShapeDrag(hit, p[0], p[1])
+                        drawPointerId = e.getPointerId(0); mode = Mode.SHAPE
+                        return true
+                    }
+                    if (pen || !stylusOnly) finishShapeEdit()
+                }
                 if (pen || !stylusOnly || (transforming && tfHitTest(e.x, e.y) != 0)) {
                     startPointerAction(e, 0, pen)
                 } else {
@@ -636,16 +669,27 @@ class CanvasView(context: Context) : View(context) {
                 val cnt = e.pointerCount
                 tapMaxPointers = max(tapMaxPointers, cnt)
                 if (idx < 5) { tapDownX[idx] = e.getX(idx); tapDownY[idx] = e.getY(idx) }
-                val drawingWithPen = (mode == Mode.DRAW || mode == Mode.PATH || mode == Mode.PICK || mode == Mode.VEDIT || mode == Mode.TF) &&
+                val drawingWithPen = (mode == Mode.DRAW || mode == Mode.PATH || mode == Mode.PICK || mode == Mode.VEDIT || mode == Mode.TF || mode == Mode.SHAPE) &&
                     drawPointerId >= 0 && e.findPointerIndex(drawPointerId) >= 0 &&
                     isPen(e, e.findPointerIndex(drawPointerId))
-                if (drawingWithPen) {
+                uiHandler.removeCallbacks(undoHold)
+                if (mode == Mode.SHAPE && shapeDrag == DRAG_HOLD) {
+                    // 펜을 누른 채 다른 손가락을 대면 반듯한 도형으로
+                    shapePerfectDuringHold()
+                } else if (drawingWithPen) {
                     // 펜으로 그리는 중 닿은 손바닥은 무시
                 } else {
                     uiHandler.removeCallbacks(holdPick)
+                    uiHandler.removeCallbacks(shapeHold)
                     if (mode == Mode.DRAW) cancelStroke()
                     if (mode == Mode.PATH) { lassoPath.reset(); invalidate() }
+                    if (mode == Mode.SHAPE) shapeDrag = 0
+                    if (mode == Mode.PICK) endLoupe()
                     if (cnt >= 2) startGesture(e)
+                    if (cnt == 2 && !tapMoved && mode == Mode.GESTURE) {
+                        undoHoldDelay = 220L
+                        uiHandler.postDelayed(undoHold, 650)
+                    }
                 }
             }
             MotionEvent.ACTION_MOVE -> {
@@ -653,10 +697,14 @@ class CanvasView(context: Context) : View(context) {
                     for (i in 0 until min(e.pointerCount, 5)) {
                         if (hypot(e.getX(i) - tapDownX[i], e.getY(i) - tapDownY[i]) > touchSlop * 1.5f) tapMoved = true
                     }
-                    if (tapMoved) uiHandler.removeCallbacks(holdPick)
+                    if (tapMoved) { uiHandler.removeCallbacks(holdPick); uiHandler.removeCallbacks(undoHold) }
                 }
                 when (mode) {
-                    Mode.DRAW, Mode.PATH, Mode.PICK, Mode.VEDIT, Mode.TF -> {
+                    Mode.GUIDE -> {
+                        val idx = e.findPointerIndex(drawPointerId)
+                        if (idx >= 0) { val p = toDoc(e.getX(idx), e.getY(idx)); moveGuidePoint(p[0], p[1]) }
+                    }
+                    Mode.DRAW, Mode.PATH, Mode.PICK, Mode.VEDIT, Mode.TF, Mode.SHAPE -> {
                         val idx = e.findPointerIndex(drawPointerId)
                         if (idx >= 0) moveDraw(e, idx)
                     }
@@ -672,7 +720,8 @@ class CanvasView(context: Context) : View(context) {
             }
             MotionEvent.ACTION_POINTER_UP -> {
                 val pid = e.getPointerId(e.actionIndex)
-                if ((mode == Mode.DRAW || mode == Mode.PATH || mode == Mode.PICK || mode == Mode.VEDIT || mode == Mode.TF) && pid == drawPointerId) {
+                uiHandler.removeCallbacks(undoHold)
+                if ((mode == Mode.DRAW || mode == Mode.PATH || mode == Mode.PICK || mode == Mode.VEDIT || mode == Mode.TF || mode == Mode.SHAPE || mode == Mode.GUIDE) && pid == drawPointerId) {
                     finishPointerAction(e, e.actionIndex)
                     mode = Mode.GESTURE_END
                 } else if (mode == Mode.GESTURE) {
@@ -681,20 +730,31 @@ class CanvasView(context: Context) : View(context) {
             }
             MotionEvent.ACTION_UP -> {
                 uiHandler.removeCallbacks(holdPick)
+                uiHandler.removeCallbacks(shapeHold)
+                uiHandler.removeCallbacks(undoHold)
                 when (mode) {
-                    Mode.DRAW, Mode.PATH, Mode.PICK, Mode.VEDIT, Mode.TF -> finishPointerAction(e, 0)
+                    Mode.DRAW, Mode.PATH, Mode.PICK, Mode.VEDIT, Mode.TF, Mode.SHAPE, Mode.GUIDE -> finishPointerAction(e, 0)
                     else -> {}
                 }
-                val quick = SystemClock.uptimeMillis() - tapStartTime < 350
-                if (quick && !tapMoved && mode != Mode.DRAW && mode != Mode.VEDIT && mode != Mode.PICK && mode != Mode.PATH && mode != Mode.TF) {
+                val elapsed = SystemClock.uptimeMillis() - tapStartTime
+                val quick = elapsed < (if (tapMaxPointers >= 4) 500 else 350)
+                if (quick && !tapMoved && !undoHoldFired && mode != Mode.DRAW && mode != Mode.VEDIT && mode != Mode.PICK && mode != Mode.PATH &&
+                    mode != Mode.TF && mode != Mode.SHAPE && mode != Mode.GUIDE) {
                     if (tapMaxPointers == 2) undo()
                     else if (tapMaxPointers == 3) redo()
+                    else if (tapMaxPointers == 4) listener?.onToggleUi()
                 }
+                undoHoldFired = false
                 mode = Mode.NONE
                 drawPointerId = -1
             }
             MotionEvent.ACTION_CANCEL -> {
                 uiHandler.removeCallbacks(holdPick)
+                uiHandler.removeCallbacks(shapeHold)
+                uiHandler.removeCallbacks(undoHold)
+                undoHoldFired = false
+                endLoupe()
+                if (mode == Mode.SHAPE) shapeDrag = 0
                 if (mode == Mode.DRAW) cancelStroke()
                 lassoPath.reset()
                 mode = Mode.NONE
@@ -719,6 +779,10 @@ class CanvasView(context: Context) : View(context) {
             tfDown(hit, x, y)
             mode = Mode.TF
             return
+        }
+        if (tool == Tool.SELECT && selectShape == SelectShape.WAND) {
+            pathStartX = x; pathStartY = y
+            mode = Mode.PICK; return
         }
         if (tool == Tool.SELECT) {
             lassoPath.reset(); lassoPath.moveTo(x, y)
@@ -763,7 +827,7 @@ class CanvasView(context: Context) : View(context) {
                 }
             }
             tool == Tool.PICKER -> {
-                pickAt(x, y); mode = Mode.PICK
+                startLoupe(); pickAt(x, y); updateLoupe(x, y); mode = Mode.PICK
             }
             tool == Tool.FILL -> {
                 // 탭한 위치에서 손을 뗄 때 채움
@@ -792,9 +856,13 @@ class CanvasView(context: Context) : View(context) {
                 val p = toDoc(e.getX(idx), e.getY(idx))
                 strokeTo(p[0], p[1], if (pen) shapePressure(e.getPressure(idx)) else 1f)
                 flushDirty()
+                armShapeHold()
             }
-            Mode.PICK -> if (tool == Tool.PICKER) {
-                val p = toDoc(e.getX(idx), e.getY(idx)); pickAt(p[0], p[1])
+            Mode.PICK -> if (tool == Tool.PICKER || holdPicking) {
+                val p = toDoc(e.getX(idx), e.getY(idx)); pickAt(p[0], p[1]); updateLoupe(p[0], p[1])
+            }
+            Mode.SHAPE -> {
+                val p = toDoc(e.getX(idx), e.getY(idx)); dragShape(p[0], p[1])
             }
             Mode.VEDIT -> {
                 val p = toDoc(e.getX(idx), e.getY(idx)); vectorDrag(p[0], p[1])
@@ -826,9 +894,13 @@ class CanvasView(context: Context) : View(context) {
                 endStroke()
             }
             Mode.PICK -> {
-                if (tool == Tool.FILL && !tapMoved) floodFill(pathStartX.toInt(), pathStartY.toInt())
-                if (tool == Tool.TEXT && !tapMoved) listener?.onTextRequest(pathStartX, pathStartY)
+                if (tool == Tool.FILL && !tapMoved && !holdPicking) floodFill(pathStartX.toInt(), pathStartY.toInt())
+                if (tool == Tool.TEXT && !tapMoved && !holdPicking) listener?.onTextRequest(pathStartX, pathStartY)
+                if (tool == Tool.SELECT && selectShape == SelectShape.WAND && !tapMoved && !holdPicking) magicWand(pathStartX.toInt(), pathStartY.toInt())
+                endLoupe()
             }
+            Mode.SHAPE -> { shapeDrag = 0; invalidate() }
+            Mode.GUIDE -> { guideDrag = -1; invalidate() }
             Mode.VEDIT -> vectorUp()
             Mode.TF -> tfUp()
             Mode.PATH -> {
@@ -907,11 +979,18 @@ class CanvasView(context: Context) : View(context) {
         rawX = x; rawY = y; rawP = p
         leftover = 0f
         recPts.clear(); recPts.add(x, y, p)
+        assistDir = null; assistX0 = x; assistY0 = y
+        holdRefX = x; holdRefY = y
         putDab(x, y, p)
         flushDirty()
     }
 
-    private fun strokeTo(x: Float, y: Float, pressure: Float) {
+    private fun strokeTo(x0: Float, y0: Float, pressure: Float) {
+        var x = x0; var y = y0
+        if (guideAssist && guide != GuideType.NONE && !strokeIsEraser) {
+            val q = assistProject(x, y) ?: return
+            x = q[0]; y = q[1]
+        }
         rawX = x; rawY = y
         val p = pressure.coerceIn(0.05f, 1f)
         rawP = p
@@ -1006,7 +1085,7 @@ class CanvasView(context: Context) : View(context) {
 
     private fun putDab(x: Float, y: Float, p: Float) {
         val st = curStroke ?: return
-        val d = diameterFor(st, p)
+        val d = diameterFor(st, p) * dabScale
         if (smudging) { smudgeDab(x, y, d, st.type.flow * (0.3f + 0.7f * p) * st.opacity); return }
         val baseAlpha = if (st.stampOverride >= 0 && st.erase) 1f else st.type.flow
         val usePO = st.usePressureOpacity || (st.stampOverride < 0 && st.type.pressureOpacity)
@@ -1061,6 +1140,8 @@ class CanvasView(context: Context) : View(context) {
         if (!stroking) return
         // 손떨림 보정으로 뒤처진 끝부분을 실제 펜 끝까지 이어 그림
         if (stabilization > 0f) segmentTo(rawX, rawY, rawP)
+        uiHandler.removeCallbacks(shapeHold)
+        if ((taperStart > 0f || taperEnd > 0f) && !smudging && !strokeIsEraser && doc.current.vector == null) replayTapered()
         commitStroke()
     }
 
@@ -1135,9 +1216,13 @@ class CanvasView(context: Context) : View(context) {
     /** 가만히 누르고 있으면: 방금 시작한 점을 취소하고 그 자리 색을 고름 */
     private val holdPick = Runnable {
         if (mode == Mode.DRAW && !tapMoved && stroking) {
+            uiHandler.removeCallbacks(shapeHold)
             cancelStroke()
+            startLoupe()
             pickAt(holdPickX, holdPickY)
-            mode = Mode.GESTURE_END
+            updateLoupe(holdPickX, holdPickY)
+            holdPicking = true
+            mode = Mode.PICK
             performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
             listener?.onMessage("색을 골랐어요 (길게 누르기 스포이드)")
         }
@@ -1167,6 +1252,7 @@ class CanvasView(context: Context) : View(context) {
             previewPaint.strokeWidth = 1.5f; previewPaint.color = 0xFFFFFFFF.toInt()
             canvas.drawCircle(cx, cy, r, previewPaint)
         }
+        drawLoupe(canvas)
     }
 
     private fun pickAt(x: Float, y: Float) {
@@ -1202,34 +1288,26 @@ class CanvasView(context: Context) : View(context) {
                 }
             }
             Tool.SHAPE -> {
-                val path = shapePath()
-                val b = RectF(); path.computeBounds(b, true)
-                if (shapeFill && shapeType != ShapeType.LINE) {
-                    strokeCanvas.drawPath(path, fill)
-                    commitMask(b, false, brushOpacity)
-                } else {
-                    // 현재 브러시로 테두리를 따라 그림
-                    curStroke = StrokeStyle(brushType, -1, brushSize, brushOpacity, color, false, false, false, false)
-                    stroking = true
-                    strokeDirty.setEmpty()
-                    recPts.clear()
-                    val pm = PathMeasure(path, shapeType != ShapeType.LINE)
-                    val pos = FloatArray(2)
-                    do {
-                        val len = pm.length
-                        var d = 0f
-                        val step = max(0.5f, brushSize * brushType.spacing)
-                        var lastRec = -1e9f
-                        while (d <= len) {
-                            pm.getPosTan(d, pos, null)
-                            putDab(pos[0], pos[1], 1f)
-                            if (d - lastRec >= 3f) { recPts.add(pos[0], pos[1], 1f); lastRec = d }
-                            d += step
-                        }
-                        pm.getPosTan(len, pos, null)
-                        recPts.add(pos[0], pos[1], 1f)
-                    } while (pm.nextContour())
-                    commitStroke()
+                // 도형 도구로 그린 도형도 손잡이로 고칠 수 있게 편집 상태로
+                val l = min(pathStartX, pathEndX); val t = min(pathStartY, pathEndY)
+                val r = max(pathStartX, pathEndX); val b = max(pathStartY, pathEndY)
+                val sh: QShape? = when (shapeType) {
+                    ShapeType.LINE -> if (hypot(pathEndX - pathStartX, pathEndY - pathStartY) < 2f) null else QShape(QKind.LINE).apply {
+                        pts.add(android.graphics.PointF(pathStartX, pathStartY)); pts.add(android.graphics.PointF(pathEndX, pathEndY))
+                    }
+                    ShapeType.RECT -> if (r - l < 2f || b - t < 2f) null else QShape(QKind.QUAD).apply {
+                        pts.add(android.graphics.PointF(l, t)); pts.add(android.graphics.PointF(r, t))
+                        pts.add(android.graphics.PointF(r, b)); pts.add(android.graphics.PointF(l, b))
+                    }
+                    ShapeType.ELLIPSE -> if (r - l < 2f || b - t < 2f) null else QShape(QKind.ELLIPSE).apply {
+                        cx = (l + r) / 2f; cy = (t + b) / 2f; rx = (r - l) / 2f; ry = (b - t) / 2f
+                    }
+                }
+                if (sh != null) {
+                    sh.pressure = 1f
+                    sh.fill = shapeFill && sh.closed && !doc.current.isVector
+                    strokeSeed = kotlin.random.Random.nextInt()
+                    startShapeEdit(sh, StrokeStyle(brushType, -1, brushSize, brushOpacity, color, false, false, false, false))
                 }
             }
             else -> {}
@@ -1251,24 +1329,42 @@ class CanvasView(context: Context) : View(context) {
         return p
     }
 
-    private fun floodFill(px: Int, py: Int) {
+    /** 채우기·자동 선택이 같이 쓰는 영역 찾기. 결과: 마스크와 범위 (없으면 null) */
+    private class FloodResult(val mask: BooleanArray, val minX: Int, val minY: Int, val maxX: Int, val maxY: Int)
+
+    private fun floodMask(px: Int, py: Int, tolerance: Int, gap: Int): FloodResult? {
         val w = doc.width; val h = doc.height
-        if (px < 0 || py < 0 || px >= w || py >= h) return
+        if (px < 0 || py < 0 || px >= w || py >= h) return null
         val src: Bitmap = if (fillReferenceAll) flatten(false) else doc.current.bitmap
         val pix = IntArray(w * h)
         src.getPixels(pix, 0, w, 0, 0, w, h)
         if (src !== doc.current.bitmap) src.recycle()
         val target = pix[py * w + px]
-        val tol = (fillTolerance * 255 / 100)
-        val mask = BooleanArray(w * h)
-        fun similar(c: Int): Boolean {
-            val da = abs((c ushr 24) - (target ushr 24))
-            val dr = abs(((c shr 16) and 0xFF) - ((target shr 16) and 0xFF))
-            val dg = abs(((c shr 8) and 0xFF) - ((target shr 8) and 0xFF))
-            val db = abs((c and 0xFF) - (target and 0xFF))
-            return max(max(da, dr), max(dg, db)) <= tol
+        val tol = (tolerance * 255 / 100)
+        val tr = (target shr 16) and 0xFF; val tg = (target shr 8) and 0xFF; val tb = target and 0xFF; val ta = target ushr 24
+        // 지나갈 수 있는 픽셀 (비슷한 색)
+        val pass = BooleanArray(w * h)
+        for (i in 0 until w * h) {
+            val c = pix[i]
+            val da = abs((c ushr 24) - ta)
+            val dr = abs(((c shr 16) and 0xFF) - tr)
+            val dg = abs(((c shr 8) and 0xFF) - tg)
+            val db = abs((c and 0xFF) - tb)
+            pass[i] = max(max(da, dr), max(dg, db)) <= tol
         }
-        // 스캔라인 채우기
+        val g = gap.coerceIn(0, 40)
+        var walls: BooleanArray? = null
+        var region = pass
+        if (g > 0) {
+            // 틈 메우기: 선을 g 만큼 두껍게 해서 작은 틈을 막고 채운 다음, 다시 g 만큼 넓힘
+            val wall = BooleanArray(w * h) { !pass[it] }
+            val thick = dilate(wall, w, h, g)
+            if (!thick[py * w + px]) {
+                walls = wall
+                region = BooleanArray(w * h) { !thick[it] }
+            }
+        }
+        val mask = BooleanArray(w * h)
         val stack = IntArray(w * h / 4 + 1024)
         var sp = 0
         fun push(v: Int) { if (sp < stack.size) stack[sp++] = v }
@@ -1278,29 +1374,72 @@ class CanvasView(context: Context) : View(context) {
             val idx = stack[--sp]
             val y = idx / w
             var x = idx % w
-            if (mask[idx] || !similar(pix[idx])) continue
-            while (x > 0 && !mask[y * w + x - 1] && similar(pix[y * w + x - 1])) x--
+            if (mask[idx] || !region[idx]) continue
+            while (x > 0 && !mask[y * w + x - 1] && region[y * w + x - 1]) x--
             var spanUp = false; var spanDown = false
-            while (x < w && !mask[y * w + x] && similar(pix[y * w + x])) {
+            while (x < w && !mask[y * w + x] && region[y * w + x]) {
                 mask[y * w + x] = true
                 if (x < minX) minX = x; if (x > maxX) maxX = x
                 if (y < minY) minY = y; if (y > maxY) maxY = y
                 if (y > 0) {
                     val up = (y - 1) * w + x
-                    val ok = !mask[up] && similar(pix[up])
+                    val ok = !mask[up] && region[up]
                     if (ok && !spanUp) { push(up); spanUp = true } else if (!ok) spanUp = false
                 }
                 if (y < h - 1) {
                     val dn = (y + 1) * w + x
-                    val ok = !mask[dn] && similar(pix[dn])
+                    val ok = !mask[dn] && region[dn]
                     if (ok && !spanDown) { push(dn); spanDown = true } else if (!ok) spanDown = false
                 }
                 x++
             }
         }
+        if (walls != null) {
+            // 줄였던 만큼 다시 넓히되 선 위로는 넘지 않음
+            val grown = dilate(mask, w, h, g + 1)
+            minX = max(0, minX - g - 1); minY = max(0, minY - g - 1)
+            maxX = min(w - 1, maxX + g + 1); maxY = min(h - 1, maxY + g + 1)
+            for (y in minY..maxY) for (x in minX..maxX) {
+                val i = y * w + x
+                mask[i] = grown[i] && !walls[i]
+            }
+        }
+        return FloodResult(mask, minX, minY, maxX, maxY)
+    }
+
+    /** 정사각형 범위(반지름 r)로 참인 곳을 넓힘 — 가로·세로 두 번에 나눠 빠르게 */
+    private fun dilate(src: BooleanArray, w: Int, h: Int, r: Int): BooleanArray {
+        val tmp = BooleanArray(w * h)
+        for (y in 0 until h) {
+            val row = y * w
+            var cnt = 0
+            for (x in 0 until min(r, w)) if (src[row + x]) cnt++
+            for (x in 0 until w) {
+                val add = x + r; if (add < w && src[row + add]) cnt++
+                val rem = x - r - 1; if (rem >= 0 && src[row + rem]) cnt--
+                tmp[row + x] = cnt > 0
+            }
+        }
+        val out = BooleanArray(w * h)
+        for (x in 0 until w) {
+            var cnt = 0
+            for (y in 0 until min(r, h)) if (tmp[y * w + x]) cnt++
+            for (y in 0 until h) {
+                val add = y + r; if (add < h && tmp[add * w + x]) cnt++
+                val rem = y - r - 1; if (rem >= 0 && tmp[rem * w + x]) cnt--
+                out[y * w + x] = cnt > 0
+            }
+        }
+        return out
+    }
+
+    private fun floodFill(px: Int, py: Int) {
+        val fr = floodMask(px, py, fillTolerance, fillGapClose) ?: return
+        val w = doc.width; val h = doc.height
+        val mask = fr.mask
         // 선과 채움 사이 틈이 안 생기도록 1픽셀 넓힘
-        minX = max(0, minX - 1); minY = max(0, minY - 1)
-        maxX = min(w - 1, maxX + 1); maxY = min(h - 1, maxY + 1)
+        val minX = max(0, fr.minX - 1); val minY = max(0, fr.minY - 1)
+        val maxX = min(w - 1, fr.maxX + 1); val maxY = min(h - 1, fr.maxY + 1)
         val bw = maxX - minX + 1; val bh = maxY - minY + 1
         val out = IntArray(bw * bh)
         val c = color or 0xFF000000.toInt()
@@ -1317,11 +1456,54 @@ class CanvasView(context: Context) : View(context) {
         commitMask(RectF(minX.toFloat(), minY.toFloat(), (maxX + 1).toFloat(), (maxY + 1).toFloat()), false, brushOpacity)
     }
 
+    /** 자동 선택(마술봉): 누른 곳과 비슷한 색으로 이어진 영역을 선택 */
+    fun magicWand(px: Int, py: Int) {
+        val fr = floodMask(px, py, wandTolerance, 0) ?: return
+        val w = doc.width
+        val path = Path()
+        // 같은 가로 구간이 이어지는 줄은 하나의 사각형으로 합침
+        val open = HashMap<Long, IntArray>()   // (x0,x1) → [x0, y0, x1, y1]
+        var count = 0
+        for (y in fr.minY..fr.maxY + 1) {
+            val seen = HashSet<Long>()
+            if (y <= fr.maxY) {
+                var x = fr.minX
+                while (x <= fr.maxX) {
+                    if (!fr.mask[y * w + x]) { x++; continue }
+                    val x0 = x
+                    while (x <= fr.maxX && fr.mask[y * w + x]) x++
+                    val key = (x0.toLong() shl 32) or x.toLong()
+                    val o = open[key]
+                    if (o != null && o[3] == y) o[3] = y + 1 else open[key] = intArrayOf(x0, y, x, y + 1)
+                    seen.add(key)
+                }
+            }
+            val it = open.entries.iterator()
+            while (it.hasNext()) {
+                val en = it.next()
+                if (en.key !in seen) {
+                    val r = en.value
+                    path.addRect(r[0].toFloat(), r[1].toFloat(), r[2].toFloat(), r[3].toFloat(), Path.Direction.CW)
+                    count++
+                    it.remove()
+                }
+            }
+        }
+        if (count == 0) return
+        val clip = android.graphics.Region(fr.minX - 1, fr.minY - 1, fr.maxX + 2, fr.maxY + 2)
+        val region = android.graphics.Region()
+        region.setPath(path, clip)
+        val outline = region.boundaryPath
+        setSelection(outline)
+        listener?.onMessage("자동 선택: 비슷한 색으로 이어진 곳을 골랐어요")
+    }
+
     // =====================================================================
     // 실행 취소 / 레이어 작업
     // =====================================================================
 
     fun undo() {
+        if (shapeEdit != null) { cancelShapeEdit(); return }
         if (stroking) return
         if (transforming) { cancelTransform(); return }
         val e = history.popUndo() ?: return
@@ -1330,6 +1512,7 @@ class CanvasView(context: Context) : View(context) {
     }
 
     fun redo() {
+        if (shapeEdit != null) finishShapeEdit()
         if (stroking || transforming) return
         val e = history.popRedo() ?: return
         applyEdit(e, false)
@@ -2403,6 +2586,606 @@ class CanvasView(context: Context) : View(context) {
         doc.layers.removeAll(kids.toSet() + f)
         doc.layers.add((idx - kids.size).coerceIn(0, doc.layers.size), out)
         commitStructure(before, out)
+    }
+
+    // =====================================================================
+    // 빠른 도형 · 도형 편집 (그리고 멈추면 반듯한 도형 → 손잡이로 조절)
+    // =====================================================================
+
+    /** 획을 그리다 펜을 멈추면 도형으로 바꿀지 */
+    var quickShape = true
+    /** 멈춘 뒤 도형으로 바뀌기까지 (ms) */
+    var quickShapeDelay = 550L
+    /** 지금 손잡이로 고치는 중인 도형 */
+    var shapeEdit: QShape? = null
+        private set
+    private var shapeStyle: StrokeStyle? = null
+    private var shapeBase: QShape? = null
+    private var shapeDrag = 0
+    private var shapeHandle = -1
+    private var shapeAnchorX = 0f
+    private var shapeAnchorY = 0f
+    private var shapePivotX = 0f
+    private var shapePivotY = 0f
+    private var holdRefX = 0f
+    private var holdRefY = 0f
+
+    private val shapeHold = Runnable { tryQuickShape() }
+
+    private fun armShapeHold() {
+        if (!quickShape || !tapMoved || smudging || !stroking) return
+        val moveTol = 4f * resources.displayMetrics.density / currentScale()
+        if (hypot(rawX - holdRefX, rawY - holdRefY) > moveTol) {
+            holdRefX = rawX; holdRefY = rawY
+            uiHandler.removeCallbacks(shapeHold)
+            uiHandler.postDelayed(shapeHold, quickShapeDelay)
+        }
+    }
+
+    /** 지금까지 그린 획을 도형으로 알아보고, 되면 도형 편집으로 바꿈 */
+    private fun tryQuickShape(): Boolean {
+        if (mode != Mode.DRAW || !stroking || smudging) return false
+        val st = curStroke ?: return false
+        val pts = recPts.toArray()
+        val withRaw = pts.copyOf(pts.size + 3)
+        withRaw[pts.size] = rawX; withRaw[pts.size + 1] = rawY; withRaw[pts.size + 2] = rawP
+        val sh = QuickShapeRecognizer.recognize(withRaw) ?: return false
+        if (doc.current.isVector) sh.fill = false
+        startShapeEdit(sh, st)
+        shapeDrag = DRAG_HOLD
+        shapeBase = sh.copy()
+        shapeAnchorX = rawX; shapeAnchorY = rawY
+        setHoldPivot(sh)
+        mode = Mode.SHAPE
+        performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+        return true
+    }
+
+    /** 테스트·외부용: 지금 그리는 획을 바로 도형으로 */
+    fun quickShapeNow(): Boolean = tryQuickShape()
+
+    private fun setHoldPivot(sh: QShape) {
+        if (sh.closed) { val c = sh.center(); shapePivotX = c.x; shapePivotY = c.y }
+        else { shapePivotX = sh.pts.first().x; shapePivotY = sh.pts.first().y }
+    }
+
+    private fun startShapeEdit(sh: QShape, st: StrokeStyle) {
+        shapeEdit = sh
+        shapeStyle = st
+        shapeDrag = 0
+        renderShape()
+        listener?.onShapeEditChanged(true)
+    }
+
+    /** 도형을 지금 브러시로 strokeBmp 에 그려 미리 보여 줌 (확정 전) */
+    private fun renderShape() {
+        val sh = shapeEdit ?: return
+        val st = shapeStyle ?: return
+        val old = RectF(strokeDirty)
+        if (!old.isEmpty) {
+            val r = Rect(); old.roundOut(r); r.inset(-2, -2)
+            strokeCanvas.save(); strokeCanvas.clipRect(r)
+            strokeCanvas.drawColor(0, PorterDuff.Mode.CLEAR)
+            strokeCanvas.restore()
+        }
+        curStroke = st
+        stroking = true
+        strokeIsEraser = st.erase
+        strokeDirty.setEmpty()
+        recPts.clear()
+        dab.rnd = kotlin.random.Random(strokeSeed)
+        val path = sh.path()
+        if (sh.fill && sh.closed) {
+            val fp = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = if (st.erase) Color.BLACK else st.color or 0xFF000000.toInt() }
+            if (st.symmetric) {
+                for (k in symmetryPoints(0f, 0f).indices) {
+                    val m = symmetryMatrix(k)
+                    val pp = Path(path); pp.transform(m)
+                    strokeCanvas.drawPath(pp, fp)
+                    val b = RectF(); pp.computeBounds(b, true); b.inset(-2f, -2f); strokeDirty.union(b)
+                }
+            } else {
+                strokeCanvas.drawPath(path, fp)
+                val b = RectF(); path.computeBounds(b, true); b.inset(-2f, -2f); strokeDirty.set(b)
+            }
+            // 벡터 기록용 외곽선 (채움은 래스터에서만)
+        } else {
+            val pm = PathMeasure(path, sh.closed)
+            val pos = FloatArray(2); val tan = FloatArray(2)
+            val p = sh.pressure
+            do {
+                val len = pm.length
+                if (len <= 0f) continue
+                var d = 0f
+                var lastRec = -1e9f
+                while (d <= len) {
+                    pm.getPosTan(d, pos, tan)
+                    strokeDir = Math.toDegrees(atan2(tan[1], tan[0]).toDouble()).toFloat()
+                    putDab(pos[0], pos[1], p)
+                    if (d - lastRec >= 3f) { recPts.add(pos[0], pos[1], p); lastRec = d }
+                    d += max(0.5f, spacingFor(st, p))
+                }
+                pm.getPosTan(len, pos, null)
+                if (!sh.closed) putDab(pos[0], pos[1], p)
+                recPts.add(pos[0], pos[1], p)
+            } while (pm.nextContour())
+        }
+        frameDirty.setEmpty()
+        val dirty = RectF(strokeDirty); dirty.union(old)
+        if (dirty.intersect(0f, 0f, doc.width.toFloat(), doc.height.toFloat())) recomposite(dirty) else invalidate()
+        invalidate()
+    }
+
+    /** 대칭 자 k 번째 복사본의 변환 (채운 도형용) */
+    private fun symmetryMatrix(k: Int): Matrix {
+        val cx = doc.width / 2f; val cy = doc.height / 2f
+        val m = Matrix()
+        when (symmetry) {
+            Symmetry.NONE -> {}
+            Symmetry.MIRROR_X -> if (k == 1) m.setScale(-1f, 1f, cx, cy)
+            Symmetry.MIRROR_Y -> if (k == 1) m.setScale(1f, -1f, cx, cy)
+            Symmetry.QUAD -> when (k) { 1 -> m.setScale(-1f, 1f, cx, cy); 2 -> m.setScale(1f, -1f, cx, cy); 3 -> m.setScale(-1f, -1f, cx, cy) }
+            Symmetry.RADIAL -> m.setRotate(360f * k / radialCount.coerceIn(2, 24), cx, cy)
+        }
+        return m
+    }
+
+    private fun restyleShape() {
+        val st = shapeStyle ?: return
+        if (shapeEdit == null) return
+        shapeStyle = if (st.erase) StrokeStyle(st.type, st.stampOverride, eraserSize, eraserOpacity, Color.BLACK, true, st.usePressureSize, false, st.symmetric)
+        else StrokeStyle(if (brushType.smudge) st.type else brushType, -1, brushSize, brushOpacity, color, false, st.usePressureSize, st.usePressureOpacity, st.symmetric)
+        renderShape()
+    }
+
+    /** 도형 확정 → 레이어에 그려짐 (되돌리기 가능) */
+    fun finishShapeEdit() {
+        if (shapeEdit == null) return
+        uiHandler.removeCallbacks(shapeHold)
+        renderShape()
+        shapeEdit = null; shapeStyle = null; shapeBase = null; shapeDrag = 0
+        if (mode == Mode.SHAPE) mode = Mode.GESTURE_END
+        if (stroking) commitStroke()
+        listener?.onShapeEditChanged(false)
+        invalidate()
+    }
+
+    /** 도형 버리기 */
+    fun cancelShapeEdit() {
+        if (shapeEdit == null) return
+        shapeEdit = null; shapeStyle = null; shapeBase = null; shapeDrag = 0
+        if (mode == Mode.SHAPE) mode = Mode.GESTURE_END
+        cancelStroke()
+        listener?.onShapeEditChanged(false)
+        invalidate()
+    }
+
+    fun shapeLabel(): String = shapeEdit?.label() ?: ""
+    fun shapeCanFill(): Boolean = shapeEdit?.closed == true && !doc.current.isVector
+    fun shapeFilled(): Boolean = shapeEdit?.fill == true
+
+    fun shapePerfect() {
+        val sh = shapeEdit ?: return
+        sh.perfect(); renderShape(); listener?.onShapeEditChanged(true)
+    }
+
+    fun shapeToggleFill() {
+        val sh = shapeEdit ?: return
+        if (!shapeCanFill()) return
+        sh.fill = !sh.fill; renderShape(); listener?.onShapeEditChanged(true)
+    }
+
+    fun shapeConvert(kind: QKind, sides: Int = 5, circle: Boolean = false) {
+        val sh = shapeEdit ?: return
+        val n = sh.convert(kind, sides)
+        if (circle || (kind == sh.kind && kind == QKind.ELLIPSE && circle)) n.perfect()
+        if (doc.current.isVector) n.fill = false
+        shapeEdit = n
+        renderShape(); listener?.onShapeEditChanged(true)
+    }
+
+    private fun shapePerfectDuringHold() {
+        val sh = shapeEdit ?: return
+        sh.perfect()
+        shapeBase = sh.copy()
+        shapeAnchorX = rawX; shapeAnchorY = rawY
+        setHoldPivot(sh)
+        renderShape()
+        listener?.onShapeEditChanged(true)
+        performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+    }
+
+    private fun beginShapeDrag(hit: Int, x: Float, y: Float) {
+        val sh = shapeEdit ?: return
+        shapeBase = sh.copy()
+        shapeAnchorX = x; shapeAnchorY = y
+        when {
+            hit >= 0 -> { shapeDrag = DRAG_HANDLE; shapeHandle = hit }
+            hit == SH_ROTATE -> { shapeDrag = DRAG_ROTATE; val c = sh.center(); shapePivotX = c.x; shapePivotY = c.y }
+            else -> shapeDrag = DRAG_MOVE
+        }
+    }
+
+    private fun dragShape(x: Float, y: Float) {
+        val base = shapeBase ?: return
+        rawX = x; rawY = y
+        when (shapeDrag) {
+            DRAG_HANDLE -> shapeEdit?.moveHandle(shapeHandle, x, y)
+            DRAG_MOVE -> shapeEdit = base.copy().apply { translate(x - shapeAnchorX, y - shapeAnchorY) }
+            DRAG_ROTATE -> {
+                val a0 = atan2(shapeAnchorY - shapePivotY, shapeAnchorX - shapePivotX)
+                val a1 = atan2(y - shapePivotY, x - shapePivotX)
+                var rot = a1 - a0
+                // 15도 근처면 붙임
+                val step = Math.toRadians(15.0).toFloat()
+                val snapped = Math.round(rot / step) * step
+                if (abs(rot - snapped) < Math.toRadians(3.0)) rot = snapped
+                shapeEdit = base.copy().apply { scaleRotate(shapePivotX, shapePivotY, 1f, rot) }
+            }
+            DRAG_HOLD -> {
+                // 펜을 떼지 않고 움직이면: 닫힌 도형은 크기·회전, 선은 끝점이 펜을 따라감
+                val d0 = hypot(shapeAnchorX - shapePivotX, shapeAnchorY - shapePivotY)
+                val d1 = hypot(x - shapePivotX, y - shapePivotY)
+                if (d0 < 4f) return
+                val sc = (d1 / d0).coerceIn(0.05f, 20f)
+                val rot = atan2(y - shapePivotY, x - shapePivotX) - atan2(shapeAnchorY - shapePivotY, shapeAnchorX - shapePivotX)
+                val keepRot = !(base.kind == QKind.ELLIPSE && base.isCircle)
+                shapeEdit = base.copy().apply { scaleRotate(shapePivotX, shapePivotY, sc, if (keepRot) rot else 0f) }
+            }
+            else -> return
+        }
+        renderShape()
+    }
+
+    /** 화면 좌표로 손잡이 찾기: 손잡이 번호 / 회전 / 몸통 / 없음 */
+    private fun shapeHitTest(sx: Float, sy: Float): Int {
+        val sh = shapeEdit ?: return SH_NONE
+        val dens = resources.displayMetrics.density
+        val hr = 26f * dens
+        val pts = FloatArray(2)
+        val hs = sh.handles()
+        var best = SH_NONE; var bestD = hr
+        for ((i, h) in hs.withIndex()) {
+            pts[0] = h.x; pts[1] = h.y; viewMatrix.mapPoints(pts)
+            val d = hypot(pts[0] - sx, pts[1] - sy)
+            if (d < bestD) { bestD = d; best = i }
+        }
+        if (best != SH_NONE) return best
+        rotateHandle(sh)?.let { rh ->
+            pts[0] = rh.x; pts[1] = rh.y; viewMatrix.mapPoints(pts)
+            if (hypot(pts[0] - sx, pts[1] - sy) < hr) return SH_ROTATE
+        }
+        val p = toDoc(sx, sy); val dx = p[0]; val dy = p[1]
+        val tol = 22f * dens / currentScale()
+        if (sh.closed) {
+            val b = RectF(); sh.path().computeBounds(b, true)
+            b.inset(-tol, -tol)
+            if (b.contains(dx, dy)) return SH_BODY
+        } else {
+            val pm = PathMeasure(sh.path(), false)
+            val pos = FloatArray(2)
+            var d = 0f
+            val step = max(2f, tol / 2f)
+            while (d <= pm.length) {
+                pm.getPosTan(d, pos, null)
+                if (hypot(pos[0] - dx, pos[1] - dy) < tol) return SH_BODY
+                d += step
+            }
+        }
+        return SH_NONE
+    }
+
+    private fun rotateHandle(sh: QShape): android.graphics.PointF? {
+        if (!sh.closed || sh.isCircle) return null
+        val b = RectF(); sh.path().computeBounds(b, true)
+        val off = 40f * resources.displayMetrics.density / currentScale()
+        return android.graphics.PointF(b.centerX(), b.top - off)
+    }
+
+    private val handlePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    private fun drawShapeHandles(canvas: Canvas, sc: Float, sh: QShape) {
+        val dens = resources.displayMetrics.density
+        overlayPaint.color = 0xFF0A84FF.toInt()
+        overlayPaint.strokeWidth = 1.5f * dens / sc
+        overlayPaint.pathEffect = DashPathEffect(floatArrayOf(6f * dens / sc, 4f * dens / sc), 0f)
+        canvas.drawPath(sh.path(), overlayPaint)
+        overlayPaint.pathEffect = null
+        val r = 7f * dens / sc
+        rotateHandle(sh)?.let { rh ->
+            val b = RectF(); sh.path().computeBounds(b, true)
+            overlayPaint.strokeWidth = 1.5f * dens / sc
+            canvas.drawLine(b.centerX(), b.top, rh.x, rh.y, overlayPaint)
+            handlePaint.style = Paint.Style.FILL; handlePaint.color = 0xFF0A84FF.toInt()
+            canvas.drawCircle(rh.x, rh.y, r, handlePaint)
+            handlePaint.style = Paint.Style.STROKE; handlePaint.color = 0xFFFFFFFF.toInt(); handlePaint.strokeWidth = 1.5f * dens / sc
+            canvas.drawArc(RectF(rh.x - r * 0.55f, rh.y - r * 0.55f, rh.x + r * 0.55f, rh.y + r * 0.55f), -60f, 280f, false, handlePaint)
+        }
+        if (shapeDrag == DRAG_HOLD) return
+        for (h in sh.handles()) {
+            handlePaint.style = Paint.Style.FILL; handlePaint.color = 0xFFFFFFFF.toInt()
+            canvas.drawCircle(h.x, h.y, r, handlePaint)
+            handlePaint.style = Paint.Style.STROKE; handlePaint.color = 0xFF0A84FF.toInt(); handlePaint.strokeWidth = 2f * dens / sc
+            canvas.drawCircle(h.x, h.y, r, handlePaint)
+        }
+    }
+
+    // =====================================================================
+    // 선 끝 가늘게 (테이퍼)
+    // =====================================================================
+
+    /** 획 시작·끝을 가늘게 (0 = 끔, 1 = 가장 길게) */
+    var taperStart = 0f
+    var taperEnd = 0f
+    private var dabScale = 1f
+
+    /** 손을 뗀 뒤 기록한 점으로 획을 다시 그리며 시작·끝을 가늘게 */
+    private fun replayTapered() {
+        val st = curStroke ?: return
+        val pts = recPts.toArray()
+        val n = pts.size / 3
+        if (n < 3) return
+        val cum = FloatArray(n)
+        for (i in 1 until n) cum[i] = cum[i - 1] + hypot(pts[i * 3] - pts[i * 3 - 3], pts[i * 3 + 1] - pts[i * 3 - 2])
+        val total = cum[n - 1]
+        if (total < 6f) return
+        val base = max(st.size * 4f, 60f)
+        val ls = min(total * 0.45f, taperStart * base * 2f)
+        val le = min(total * 0.45f, taperEnd * base * 2f)
+        if (ls < 1f && le < 1f) return
+        fun ease(t: Float): Float { val c = t.coerceIn(0f, 1f); return c * (2f - c) }
+        fun taper(pos: Float): Float {
+            var m = 1f
+            if (ls >= 1f && pos < ls) m = min(m, ease(pos / ls))
+            if (le >= 1f && total - pos < le) m = min(m, ease((total - pos) / le))
+            return max(0.06f, m)
+        }
+        val old = RectF(strokeDirty)
+        val r = Rect(); old.roundOut(r); r.inset(-2, -2)
+        strokeCanvas.save(); strokeCanvas.clipRect(r)
+        strokeCanvas.drawColor(0, PorterDuff.Mode.CLEAR)
+        strokeCanvas.restore()
+        strokeDirty.setEmpty()
+        dab.rnd = kotlin.random.Random(strokeSeed)
+        var px = pts[0]; var py = pts[1]; var pp = pts[2]
+        var left = 0f
+        dabScale = taper(0f)
+        putDab(px, py, pp)
+        for (i in 1 until n) {
+            val x = pts[i * 3]; val y = pts[i * 3 + 1]; val p = pts[i * 3 + 2]
+            val dx = x - px; val dy = y - py
+            val dist = hypot(dx, dy)
+            if (dist < 0.01f) continue
+            strokeDir = Math.toDegrees(atan2(dy, dx).toDouble()).toFloat()
+            var pos = spacingFor(st, pp) * max(0.25f, dabScale) - left
+            var last = -left
+            while (pos <= dist) {
+                val f = pos / dist
+                val q = pp + (p - pp) * f
+                dabScale = taper(cum[i - 1] + pos)
+                putDab(px + dx * f, py + dy * f, q)
+                last = pos
+                pos += spacingFor(st, q) * max(0.25f, dabScale)
+            }
+            left = dist - last
+            px = x; py = y; pp = p
+        }
+        dabScale = 1f
+        strokeDirty.union(old)
+        frameDirty.setEmpty()
+    }
+
+    // =====================================================================
+    // 안내선 (격자·등각·투시) + 그리기 보조
+    // =====================================================================
+
+    var guide = GuideType.NONE
+        set(v) { field = v; ensureGuidePoints(); invalidate() }
+    /** 격자 간격 (문서 픽셀) */
+    var guideSize = 120f
+    /** 선을 안내선 방향에 맞춰 곧게 */
+    var guideAssist = false
+    /** 소실점을 끌어서 옮기는 중 */
+    var guideEditing = false
+        set(v) { field = v; invalidate(); listener?.onGuideEditChanged(v) }
+    val vp1 = android.graphics.PointF(Float.NaN, Float.NaN)
+    val vp2 = android.graphics.PointF(Float.NaN, Float.NaN)
+    val vpOne = android.graphics.PointF(Float.NaN, Float.NaN)
+    private var guideDrag = -1
+
+    private fun ensureGuidePoints() {
+        if (!ready) return
+        val w = doc.width.toFloat(); val h = doc.height.toFloat()
+        if (vpOne.x.isNaN()) vpOne.set(w * 0.5f, h * 0.42f)
+        if (vp1.x.isNaN()) { vp1.set(w * 0.08f, h * 0.42f); vp2.set(w * 0.92f, h * 0.42f) }
+    }
+
+    private fun guidePoints(): List<android.graphics.PointF> = when (guide) {
+        GuideType.PERSP1 -> listOf(vpOne)
+        GuideType.PERSP2 -> listOf(vp1, vp2)
+        else -> emptyList()
+    }
+
+    private fun guideHitTest(sx: Float, sy: Float): Int {
+        val pts = FloatArray(2)
+        val hr = 30f * resources.displayMetrics.density
+        for ((i, p) in guidePoints().withIndex()) {
+            pts[0] = p.x; pts[1] = p.y; viewMatrix.mapPoints(pts)
+            if (hypot(pts[0] - sx, pts[1] - sy) < hr) return i
+        }
+        return -1
+    }
+
+    private fun moveGuidePoint(x: Float, y: Float) {
+        val pts = guidePoints()
+        if (guideDrag !in pts.indices) return
+        pts[guideDrag].set(x, y)
+        // 2점 투시는 두 소실점이 같은 지평선 위에 있게
+        if (guide == GuideType.PERSP2) pts[1 - guideDrag].y = y
+        invalidate()
+    }
+
+    /** 이 점에서 그을 수 있는 방향들 (단위 벡터) */
+    private fun assistDirections(x: Float, y: Float): List<FloatArray> {
+        fun ang(deg: Double) = floatArrayOf(cos(Math.toRadians(deg)).toFloat(), sin(Math.toRadians(deg)).toFloat())
+        fun toward(p: android.graphics.PointF): FloatArray? {
+            val dx = p.x - x; val dy = p.y - y; val l = hypot(dx, dy)
+            return if (l < 1f) null else floatArrayOf(dx / l, dy / l)
+        }
+        return when (guide) {
+            GuideType.GRID -> listOf(ang(0.0), ang(90.0))
+            GuideType.ISO -> listOf(ang(30.0), ang(150.0), ang(90.0))
+            GuideType.PERSP1 -> listOfNotNull(toward(vpOne), ang(0.0), ang(90.0))
+            GuideType.PERSP2 -> listOfNotNull(toward(vp1), toward(vp2), ang(90.0))
+            GuideType.NONE -> emptyList()
+        }
+    }
+
+    private var assistDir: FloatArray? = null
+    private var assistX0 = 0f
+    private var assistY0 = 0f
+
+    /** 그리기 보조: 처음 움직인 방향과 가장 가까운 안내선 방향으로 곧게. 방향이 정해지기 전엔 null */
+    private fun assistProject(x: Float, y: Float): FloatArray? {
+        var d = assistDir
+        if (d == null) {
+            val dx = x - assistX0; val dy = y - assistY0
+            val l = hypot(dx, dy)
+            if (l < 10f * resources.displayMetrics.density / currentScale()) return null
+            var best: FloatArray? = null; var bestDot = -1f
+            for (c in assistDirections(assistX0, assistY0)) {
+                val dot = abs(dx / l * c[0] + dy / l * c[1])
+                if (dot > bestDot) { bestDot = dot; best = c }
+            }
+            d = best ?: return floatArrayOf(x, y)
+            assistDir = d
+        }
+        val t = (x - assistX0) * d[0] + (y - assistY0) * d[1]
+        return floatArrayOf(assistX0 + t * d[0], assistY0 + t * d[1])
+    }
+
+    private val guideLinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+
+    private fun drawGuides(canvas: Canvas, sc: Float) {
+        if (guide == GuideType.NONE || !ready) return
+        ensureGuidePoints()
+        val dens = resources.displayMetrics.density
+        val w = doc.width.toFloat(); val h = doc.height.toFloat()
+        guideLinePaint.strokeWidth = 1f * dens / sc
+        guideLinePaint.color = 0x6633AAFF
+        canvas.save()
+        canvas.clipRect(0f, 0f, w, h)
+        fun family(deg: Double, spacing: Float) {
+            val dx = cos(Math.toRadians(deg)).toFloat(); val dy = sin(Math.toRadians(deg)).toFloat()
+            val nx = -dy; val ny = dx
+            val corners = listOf(0f to 0f, w to 0f, 0f to h, w to h).map { it.first * nx + it.second * ny }
+            val lo = floor(corners.min() / spacing).toInt(); val hi = (corners.max() / spacing).toInt() + 1
+            val len = w + h
+            for (k in lo..hi) {
+                val ox = nx * k * spacing; val oy = ny * k * spacing
+                canvas.drawLine(ox - dx * len, oy - dy * len, ox + dx * len, oy + dy * len, guideLinePaint)
+            }
+        }
+        val s = guideSize.coerceIn(8f, 2000f)
+        when (guide) {
+            GuideType.GRID -> { family(0.0, s); family(90.0, s) }
+            GuideType.ISO -> { family(30.0, s); family(150.0, s); family(90.0, s * 0.866f * 2f / 1.732f) }
+            GuideType.PERSP1, GuideType.PERSP2 -> {
+                val pts = guidePoints()
+                val len = (w + h) * 3f
+                guideLinePaint.color = 0x9933AAFF.toInt()
+                val hy = pts[0].y
+                canvas.drawLine(-len, hy, len, hy, guideLinePaint)
+                guideLinePaint.color = 0x5533AAFF
+                for (p in pts) {
+                    val n = 48
+                    for (k in 0 until n) {
+                        val a = Math.PI * 2 * k / n
+                        canvas.drawLine(p.x, p.y, p.x + cos(a).toFloat() * len, p.y + sin(a).toFloat() * len, guideLinePaint)
+                    }
+                }
+                if (guide == GuideType.PERSP1) family(90.0, s)
+            }
+            GuideType.NONE -> {}
+        }
+        canvas.restore()
+        val r = (if (guideEditing) 11f else 6f) * dens / sc
+        for (p in guidePoints()) {
+            handlePaint.style = Paint.Style.FILL; handlePaint.color = if (guideEditing) 0xFF0A84FF.toInt() else 0x990A84FF.toInt()
+            canvas.drawCircle(p.x, p.y, r, handlePaint)
+            handlePaint.style = Paint.Style.STROKE; handlePaint.color = 0xFFFFFFFF.toInt(); handlePaint.strokeWidth = 2f * dens / sc
+            canvas.drawCircle(p.x, p.y, r, handlePaint)
+        }
+    }
+
+    // =====================================================================
+    // 스포이드 돋보기 링 / 두 손가락 길게 = 빠른 되돌리기
+    // =====================================================================
+
+    private var holdPicking = false
+    private var loupeOn = false
+    private var loupeOld = 0
+    private val loupePts = FloatArray(2)
+    private val loupePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    val loupeVisible get() = loupeOn
+
+    private fun startLoupe() { loupeOld = color; loupeOn = true }
+
+    private fun updateLoupe(x: Float, y: Float) {
+        if (!loupeOn) return
+        loupePts[0] = x; loupePts[1] = y; viewMatrix.mapPoints(loupePts)
+        invalidate()
+    }
+
+    private fun endLoupe() {
+        holdPicking = false
+        if (!loupeOn) return
+        loupeOn = false; invalidate()
+    }
+
+    private fun drawLoupe(canvas: Canvas) {
+        if (!loupeOn) return
+        val dens = resources.displayMetrics.density
+        val ring = 16f * dens
+        val rad = 38f * dens
+        val cx = loupePts[0]
+        val cy = (loupePts[1] - 80f * dens).let { if (it < rad + ring) loupePts[1] + 80f * dens else it }
+        val oval = RectF(cx - rad, cy - rad, cx + rad, cy + rad)
+        loupePaint.strokeWidth = ring
+        loupePaint.color = color or 0xFF000000.toInt()
+        canvas.drawArc(oval, 180f, 180f, false, loupePaint)
+        loupePaint.color = loupeOld or 0xFF000000.toInt()
+        canvas.drawArc(oval, 0f, 180f, false, loupePaint)
+        loupePaint.strokeWidth = 1.5f * dens
+        loupePaint.color = 0xCCFFFFFF.toInt()
+        canvas.drawCircle(cx, cy, rad + ring / 2f, loupePaint)
+        canvas.drawCircle(cx, cy, rad - ring / 2f, loupePaint)
+        loupePaint.color = 0x66000000
+        canvas.drawCircle(cx, cy, rad + ring / 2f + 1.5f * dens, loupePaint)
+    }
+
+    private var undoHoldDelay = 220L
+    private var undoHoldFired = false
+    private val undoHold = object : Runnable {
+        override fun run() {
+            if (mode != Mode.GESTURE || tapMoved) return
+            if (!history.canUndo && shapeEdit == null) return
+            undoHoldFired = true
+            undo()
+            performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+            undoHoldDelay = max(70L, (undoHoldDelay * 0.85f).toLong())
+            uiHandler.postDelayed(this, undoHoldDelay)
+        }
+    }
+
+    private companion object {
+        const val SH_NONE = -1
+        const val SH_ROTATE = -2
+        const val SH_BODY = -3
+        const val DRAG_HANDLE = 1
+        const val DRAG_MOVE = 2
+        const val DRAG_ROTATE = 3
+        const val DRAG_HOLD = 4
     }
 
     @Suppress("unused")
