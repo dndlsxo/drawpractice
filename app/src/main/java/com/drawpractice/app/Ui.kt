@@ -43,7 +43,7 @@ import org.json.JSONObject
 const val APP_NAME = "끄적"
 
 // ---------- 디자인 C1: 어두운 바탕 + 유리 도크 + 파란 강조색 ----------
-const val C_BG = 0xFF1C1C1E.toInt()          // 화면 바탕
+const val C_BG = 0xFF121215.toInt()          // 화면 바탕 (책상)
 const val C_GLASS = 0xF22C2C30.toInt()       // 유리 패널 (흐림 대신 살짝 비치는 판)
 const val C_GLASS_SOLID = 0xFF2C2C30.toInt() // 큰 패널 (레이어 창 등)
 const val C_GLASS_POP = 0xFA2C2C30.toInt()   // 팝업 메뉴는 거의 불투명 (뒤 그림이 글자를 가리지 않게)
@@ -51,7 +51,8 @@ const val C_GLASS_EDGE = 0x29FFFFFF          // 유리 테두리
 const val C_FILL = 0x3D767680                // 보조 버튼·칸 바탕
 const val C_ROW = 0x14FFFFFF                 // 목록 줄 바탕
 const val C_DIVIDER = 0x2EFFFFFF
-const val C_ACTIVE = 0xFF0A84FF.toInt()      // 강조(선택됨)
+/** 강조(선택됨): 지금 색에 맞춰 바뀜 */
+val C_ACTIVE: Int get() = Tint.accent
 const val C_DANGER = 0xFFFF453A.toInt()
 const val C_TEXT = 0xFFF2F2F7.toInt()
 const val C_TEXT2 = 0xFFAEAEB2.toInt()
@@ -77,28 +78,195 @@ fun ovalBg(color: Int): GradientDrawable = GradientDrawable().apply { shape = Gr
 fun ripple(content: Drawable?, mask: Drawable?): RippleDrawable =
     RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), content, mask)
 
-/** 유리 패널: 반투명 판 + 얇은 테두리 + 위쪽 빛 반사선 */
-class GlassDrawable(private val radius: Float, private val fillColor: Int = C_GLASS) : Drawable() {
-    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = fillColor }
-    private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 1.5f }
-    private val r = RectF()
-    override fun onBoundsChange(b: Rect) {
-        super.onBoundsChange(b)
-        edge.shader = LinearGradient(0f, b.top.toFloat(), 0f, b.bottom.toFloat(),
-            intArrayOf(0x47FFFFFF, C_GLASS_EDGE, 0x14FFFFFF), floatArrayOf(0f, 0.3f, 1f), Shader.TileMode.CLAMP)
+/**
+ * 지금 색으로 물드는 유리 (디자인 F: D3 색 유리 + E1 엄지 바퀴)
+ * - base: 유리에 비칠 색 (현재 색을 밝기·채도만 다듬은 것. 무채색이면 은은한 라벤더 회색)
+ * - accent: 선택 표시·슬라이더 채움 색
+ */
+object Tint {
+    var base = 0xFF7C5CFF.toInt(); private set
+    val accent get() = base
+    /** 강조색 위에 올릴 글자·아이콘 색 */
+    var onAccent = 0xFFFFFFFF.toInt(); private set
+    private var source = 0
+    private val views = ArrayList<java.lang.ref.WeakReference<View>>()
+    private val listeners = ArrayList<() -> Unit>()
+
+    fun set(color: Int) {
+        if (color == source && views.isNotEmpty()) return
+        source = color
+        val hsl = FloatArray(3)
+        rgbToHsl(color, hsl)
+        val nb = if (hsl[1] < 0.14f) 0xFF8D86B5.toInt()
+            else hslToRgb(hsl[0], hsl[1].coerceIn(0.5f, 0.95f), hsl[2].coerceIn(0.5f, 0.64f))
+        if (nb == base && views.isNotEmpty()) return
+        base = nb
+        onAccent = if (luminance(nb) > 0.5f) 0xFF15131C.toInt() else 0xFFFFFFFF.toInt()
+        invalidateAll()
+        for (l in listeners.toList()) l()
     }
+
+    fun onChange(l: () -> Unit) { listeners.add(l) }
+    fun removeListener(l: () -> Unit) { listeners.remove(l) }
+
+    fun register(v: View) {
+        val it = views.iterator()
+        while (it.hasNext()) { val w = it.next().get(); if (w == null) it.remove() else if (w === v) return }
+        views.add(java.lang.ref.WeakReference(v))
+    }
+
+    fun invalidateAll() {
+        val it = views.iterator()
+        while (it.hasNext()) { val w = it.next().get(); if (w == null) it.remove() else w.invalidate() }
+    }
+
+    fun withAlpha(a: Float): Int = ((a.coerceIn(0f, 1f) * 255).toInt() shl 24) or (base and 0xFFFFFF)
+
+    fun luminance(c: Int): Float {
+        fun ch(v: Int): Float { val x = v / 255f; return if (x <= 0.03928f) x / 12.92f else Math.pow(((x + 0.055) / 1.055), 2.4).toFloat() }
+        return 0.2126f * ch(Color.red(c)) + 0.7152f * ch(Color.green(c)) + 0.0722f * ch(Color.blue(c))
+    }
+
+    fun rgbToHsl(c: Int, out: FloatArray) {
+        val r = Color.red(c) / 255f; val g = Color.green(c) / 255f; val b = Color.blue(c) / 255f
+        val mx = maxOf(r, g, b); val mn = minOf(r, g, b); val l = (mx + mn) / 2f
+        var h = 0f; var s = 0f
+        if (mx != mn) {
+            val d = mx - mn
+            s = if (l > 0.5f) d / (2f - mx - mn) else d / (mx + mn)
+            h = when (mx) { r -> (g - b) / d + (if (g < b) 6f else 0f); g -> (b - r) / d + 2f; else -> (r - g) / d + 4f } * 60f
+        }
+        out[0] = h; out[1] = s; out[2] = l
+    }
+
+    fun hslToRgb(h: Float, s: Float, l: Float): Int {
+        val c = (1f - Math.abs(2f * l - 1f)) * s
+        val x = c * (1f - Math.abs((h / 60f) % 2f - 1f))
+        val m = l - c / 2f
+        val (r, g, b) = when ((h / 60f).toInt().coerceIn(0, 5)) {
+            0 -> Triple(c, x, 0f); 1 -> Triple(x, c, 0f); 2 -> Triple(0f, c, x)
+            3 -> Triple(0f, x, c); 4 -> Triple(x, 0f, c); else -> Triple(c, 0f, x)
+        }
+        return Color.rgb(((r + m) * 255).toInt().coerceIn(0, 255), ((g + m) * 255).toInt().coerceIn(0, 255), ((b + m) * 255).toInt().coerceIn(0, 255))
+    }
+}
+
+/**
+ * 유리 뒤에 비칠 그림: 그림 화면을 작게(1/8) 찍어 흐리게 한 것.
+ * 유리 판은 자기 화면 위치에 해당하는 부분을 늘려 그려서, 뒤 그림이 흐리게 비쳐 보임
+ */
+object Backdrop {
+    const val SCALE = 8
+    var bitmap: android.graphics.Bitmap? = null; private set
+    /** 찍은 그림의 화면상 왼쪽 위 */
+    var screenX = 0; private set
+    var screenY = 0; private set
+    var enabled = true
+
+    fun publish(b: android.graphics.Bitmap, sx: Int, sy: Int) {
+        bitmap = b; screenX = sx; screenY = sy
+        Tint.invalidateAll()
+    }
+
+    /** 그림 화면이 사라질 때: 갤러리 등 다른 화면의 유리에 옛 그림이 비치지 않게 */
+    fun clear() { bitmap = null; Tint.invalidateAll() }
+
+    /** 작은 그림을 가로·세로 상자 흐림 (반지름 r, 두 번) */
+    fun blur(b: android.graphics.Bitmap, r: Int) {
+        val w = b.width; val h = b.height
+        val px = IntArray(w * h); b.getPixels(px, 0, w, 0, 0, w, h)
+        val tmp = IntArray(w * h)
+        repeat(2) {
+            boxPass(px, tmp, w, h, r, true)
+            boxPass(tmp, px, w, h, r, false)
+        }
+        b.setPixels(px, 0, w, 0, 0, w, h)
+    }
+
+    private fun boxPass(src: IntArray, dst: IntArray, w: Int, h: Int, r: Int, horiz: Boolean) {
+        val len = if (horiz) w else h; val lines = if (horiz) h else w
+        val div = 2 * r + 1
+        for (line in 0 until lines) {
+            var sa = 0; var sr = 0; var sg = 0; var sb = 0
+            fun at(i: Int): Int { val k = i.coerceIn(0, len - 1); return if (horiz) src[line * w + k] else src[k * w + line] }
+            for (i in -r..r) { val c = at(i); sa += c ushr 24; sr += (c shr 16) and 0xFF; sg += (c shr 8) and 0xFF; sb += c and 0xFF }
+            for (i in 0 until len) {
+                val o = if (horiz) line * w + i else i * w + line
+                dst[o] = ((sa / div) shl 24) or ((sr / div) shl 16) or ((sg / div) shl 8) or (sb / div)
+                val a = at(i + r + 1); val d = at(i - r)
+                sa += (a ushr 24) - (d ushr 24); sr += ((a shr 16) and 0xFF) - ((d shr 16) and 0xFF)
+                sg += ((a shr 8) and 0xFF) - ((d shr 8) and 0xFF); sb += (a and 0xFF) - (d and 0xFF)
+            }
+        }
+    }
+}
+
+/** 유리 패널: 뒤 그림을 흐리게 비추고 + 지금 색으로 물들인 판 + 위쪽 빛 반사선 + 색 테두리 */
+class GlassDrawable(private val radius: Float, private val fillColor: Int = C_GLASS) : Drawable() {
+    private val base = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val tint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 1.5f }
+    private val shine = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 1.5f }
+    private val bmpPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+    private val r = RectF()
+    private val clip = android.graphics.Path()
+    private val loc = IntArray(2)
+    private val src = Rect()
+    private var alphaMul = 255
+    private var lastTint = 0
+    /** 판의 어둡기: 보통 유리 / 큰 창 / 팝업 메뉴 */
+    private val baseAlpha = when (fillColor) { C_GLASS_SOLID -> 0.74f; C_GLASS_POP -> 0.80f; else -> 0.64f }
+
+    private fun shaders() {
+        val b = bounds
+        lastTint = Tint.base
+        tint.shader = LinearGradient(b.left.toFloat(), b.top.toFloat(), b.right.toFloat(), b.bottom.toFloat(),
+            Tint.withAlpha(0.36f), Tint.withAlpha(0.12f), Shader.TileMode.CLAMP)
+        shine.shader = LinearGradient(0f, b.top.toFloat(), 0f, b.top + minOf(b.height().toFloat(), 60f),
+            intArrayOf(0x70FFFFFF, 0x00FFFFFF), null, Shader.TileMode.CLAMP)
+        edge.color = Tint.withAlpha(0.6f)
+    }
+
+    override fun onBoundsChange(b: Rect) { super.onBoundsChange(b); shaders() }
+
     override fun draw(canvas: Canvas) {
+        if (lastTint != Tint.base) shaders()
         r.set(bounds); val rad = minOf(radius, r.height() / 2, r.width() / 2)
-        canvas.drawRoundRect(r, rad, rad, fill)
+        val host = callback as? View
+        host?.let { Tint.register(it) }
+        clip.reset(); clip.addRoundRect(r, rad, rad, android.graphics.Path.Direction.CW)
+        val bd = Backdrop.bitmap
+        var blurred = false
+        canvas.save()
+        canvas.clipPath(clip)
+        if (bd != null && !bd.isRecycled && Backdrop.enabled && host != null && host.isAttachedToWindow) {
+            host.getLocationOnScreen(loc)
+            val s = Backdrop.SCALE.toFloat()
+            val l = (loc[0] + bounds.left - Backdrop.screenX) / s
+            val t = (loc[1] + bounds.top - Backdrop.screenY) / s
+            src.set(l.toInt(), t.toInt(), (l + bounds.width() / s).toInt() + 1, (t + bounds.height() / s).toInt() + 1)
+            if (src.right > 0 && src.bottom > 0 && src.left < bd.width && src.top < bd.height) {
+                bmpPaint.alpha = alphaMul
+                canvas.drawBitmap(bd, src, bounds, bmpPaint)
+                blurred = true
+            }
+        }
+        base.color = Color.argb(((if (blurred) baseAlpha else minOf(0.94f, baseAlpha + 0.22f)) * alphaMul).toInt(), 16, 14, 24)
+        canvas.drawRect(r, base)
+        tint.alpha = alphaMul
+        canvas.drawRect(r, tint)
+        canvas.restore()
         r.inset(0.75f, 0.75f)
+        edge.alpha = (0.6f * alphaMul).toInt()
         canvas.drawRoundRect(r, rad, rad, edge)
+        canvas.drawRoundRect(r, rad, rad, shine)
     }
     override fun getOutline(outline: Outline) {
         outline.setRoundRect(bounds, minOf(radius, bounds.height() / 2f, bounds.width() / 2f))
         outline.alpha = 0.6f
     }
-    override fun setAlpha(alpha: Int) { fill.alpha = alpha }
-    override fun setColorFilter(cf: ColorFilter?) { fill.colorFilter = cf }
+    override fun setAlpha(alpha: Int) { alphaMul = alpha; invalidateSelf() }
+    override fun setColorFilter(cf: ColorFilter?) { base.colorFilter = cf }
     @Deprecated("Drawable API")
     override fun getOpacity() = PixelFormat.TRANSLUCENT
 }
@@ -141,6 +309,7 @@ fun Context.iconButton(res: Int, desc: String, size: Int = 44, onClick: (View) -
 /** 아이콘 버튼 선택 표시: 파란 원 */
 fun ImageButton.setActive(active: Boolean) {
     background = if (active) ripple(ovalBg(C_ACTIVE), null) else ripple(null, ovalBg(0xFFFFFFFF.toInt()))
+    drawable?.setTint(if (active) Tint.onAccent else C_TEXT)
 }
 
 fun ImageButton.setEnabledLook(enabled: Boolean) {
@@ -173,6 +342,29 @@ fun Context.toolButton(text: String, onClick: (View) -> Unit): Button {
 
 fun Button.setActive(active: Boolean) {
     background = ripple(roundBg(if (active) C_ACTIVE else C_FILL, context.dp(20).toFloat()), null)
+    setTextColor(if (active) Tint.onAccent else C_TEXT)
+}
+
+/** 어두운 책상 + 지금 색으로 번지는 빛 (갤러리 바탕) */
+class DeskDrawable : Drawable() {
+    private val glow = Paint()
+    private var key = 0
+    override fun draw(canvas: Canvas) {
+        canvas.drawColor(C_BG)
+        val b = bounds
+        if (b.width() == 0) return
+        val k = Tint.base xor (b.width() shl 8) xor b.height()
+        if (k != key) {
+            key = k
+            glow.shader = android.graphics.RadialGradient(b.width() * 0.7f, b.height() * 0.18f, maxOf(b.width(), b.height()) * 0.7f,
+                Tint.withAlpha(0.22f), 0, Shader.TileMode.CLAMP)
+        }
+        canvas.drawRect(b, glow)
+    }
+    override fun setAlpha(alpha: Int) {}
+    override fun setColorFilter(cf: ColorFilter?) {}
+    @Deprecated("Drawable API")
+    override fun getOpacity() = PixelFormat.OPAQUE
 }
 
 /** 눈에 띄는 주 버튼 (파란 알약) */
@@ -182,7 +374,7 @@ fun Context.primaryButton(text: String, iconRes: Int = 0, onClick: (View) -> Uni
         textSize = 16f
         typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         if (iconRes != 0) {
-            setCompoundDrawablesRelativeWithIntrinsicBounds(iconDrawable(iconRes, 0xFFFFFFFF.toInt()), null, null, null)
+            setCompoundDrawablesRelativeWithIntrinsicBounds(iconDrawable(iconRes, Tint.onAccent), null, null, null)
             compoundDrawablePadding = dp(6)
         }
         setPadding(dp(16), 0, dp(20), 0)

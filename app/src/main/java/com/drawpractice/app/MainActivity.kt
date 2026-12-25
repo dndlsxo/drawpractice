@@ -39,25 +39,29 @@ class MainActivity : Activity() {
     private var filter = FILTER_ALL
     private var items: List<ArtMeta> = emptyList()
     private val thumbCache = HashMap<String, Bitmap?>()
+    private lateinit var desk: DeskDrawable
+    private lateinit var newBtn: Button
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val root = LinearLayout(this)
         root.orientation = LinearLayout.VERTICAL
-        root.setBackgroundColor(C_BG)
+        Tint.set(Prefs(this).int("color", 0xFF000000.toInt()))
+        desk = DeskDrawable()
+        root.background = desk
 
         // 머리: 손글씨 '끄적' + 큰 제목 '갤러리' / 오른쪽: 새 폴더 + 새 그림
         val header = hbox()
         header.gravity = Gravity.BOTTOM
         header.setPadding(dp(32), dp(24), dp(28), dp(12))
         val titles = vbox(0)
-        titles.addView(label(APP_NAME, 30f, 0xFF64D2FF.toInt()).apply { typeface = logoTypeface(); includeFontPadding = false })
+        titles.addView(label(APP_NAME, 30f, 0xFFFFFFFF.toInt()).apply { typeface = logoTypeface(); includeFontPadding = false })
         titles.addView(label("갤러리", 34f).apply { typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD); setPadding(0, dp(2), 0, 0) })
         header.addView(titles, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         val pill = glassBox()
         pill.addView(iconButton(R.drawable.ic_folder, "새 폴더") { newFolder() })
         header.addView(pill, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(10); bottomMargin = dp(4) })
-        val newBtn = primaryButton("새 그림", R.drawable.ic_plus) { newCanvasDialog() }
+        newBtn = primaryButton("새 그림", R.drawable.ic_plus) { newCanvasDialog() }
         newBtn.contentDescription = "새 그림"
         header.addView(newBtn, (newBtn.layoutParams as LinearLayout.LayoutParams).apply { bottomMargin = dp(4) })
         root.addView(header)
@@ -110,6 +114,11 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        // 그림 화면에서 고른 색으로 바탕 빛·버튼이 물듦
+        Tint.set(Prefs(this).int("color", 0xFF000000.toInt()))
+        desk.invalidateSelf()
+        newBtn.setActive(true)
+        newBtn.setCompoundDrawablesRelativeWithIntrinsicBounds(iconDrawable(R.drawable.ic_plus, Tint.onAccent), null, null, null)
         thumbCache.clear()
         reload()
     }
@@ -322,7 +331,9 @@ class MainActivity : Activity() {
                 c.orientation = LinearLayout.VERTICAL
                 val iv = ImageView(this@MainActivity)
                 iv.scaleType = ImageView.ScaleType.FIT_CENTER
-                iv.background = roundBg(0xFF2C2C30.toInt(), dp(18).toFloat())
+                iv.background = roundBg(0xFF1D1B29.toInt(), dp(18).toFloat(), dp(1), Tint.withAlpha(0.55f))
+                iv.elevation = dp(8).toFloat()
+                iv.outlineSpotShadowColor = Tint.accent
                 iv.outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
                 iv.clipToOutline = true
                 c.addView(iv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(180)))

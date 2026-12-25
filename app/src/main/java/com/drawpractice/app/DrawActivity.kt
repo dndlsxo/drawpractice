@@ -74,12 +74,14 @@ class DrawActivity : Activity(), CanvasView.Listener {
         root.setBackgroundColor(C_BG)
         cv = CanvasView(this)
         cv.listener = this
-        cv.fitInsets.set(dp(88), dp(80), dp(20), dp(104))
+        // 종이를 화면 가장자리까지: 유리 막대들 뒤로 그림이 비쳐 보이게
+        cv.fitInsets.set(dp(16), dp(16), dp(16), dp(16))
         root.addView(cv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
         buildTopBar()
         buildLeftBar()
         buildBottomBar()
+        buildWheel()
         buildVectorBar()
         buildSelectionBars()
         animBar = AnimBar(this, cv) { animBar.refresh(); layersPanel.refresh() }
@@ -101,6 +103,9 @@ class DrawActivity : Activity(), CanvasView.Listener {
         applyInsets()
         hideSystemBars()
         loadToolSettings()
+        Tint.onChange(tintListener)
+        Tint.set(cv.color)
+        setToolLayout(prefs.str("toolLayout", "wheel"), announce = false)
         registerBack()
 
         cv.inputLocked = true
@@ -132,12 +137,15 @@ class DrawActivity : Activity(), CanvasView.Listener {
     private fun buildTopBar() {
         topLeft = glassBox()
         topLeft.addView(iconButton(R.drawable.ic_back, "갤러리로") { saveAndExit() })
-        topLeft.addView(vDivider())
+        topLeft.addView(label(APP_NAME, 24f, 0xFFFFFFFF.toInt()).apply {
+            typeface = logoTypeface(); includeFontPadding = false; setPadding(dp(2), 0, dp(8), 0)
+        })
+        nameLabel = label(meta.name, 13f, 0xFFFFFFFF.toInt()).apply { setPadding(0, 0, dp(14), 0); maxWidth = dp(260); setSingleLine() }
+        topLeft.addView(nameLabel)
         undoBtn = iconButton(R.drawable.ic_undo, "되돌리기") { if (!repeatFired) cv.undo() }
         redoBtn = iconButton(R.drawable.ic_redo, "다시 하기") { if (!repeatFired) cv.redo() }
         holdRepeat(undoBtn) { cv.undo() }
         holdRepeat(redoBtn) { cv.redo() }
-        topLeft.addView(undoBtn); topLeft.addView(redoBtn)
         root.addView(topLeft, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.START).apply {
             leftMargin = dp(16); topMargin = dp(16)
         })
@@ -246,6 +254,8 @@ class DrawActivity : Activity(), CanvasView.Listener {
     /** 아래 가운데 유리 도크: 브러시·지우개·선택·도구 전체 | 색·레이어 */
     private fun buildBottomBar() {
         dock = glassBox(radius = 36, pad = 6)
+        dock.addView(undoBtn); dock.addView(redoBtn)
+        dock.addView(vDivider(28))
         fun db(t: Tool) {
             val b = iconButton(toolIcons.getValue(t), toolNames.getValue(t), 56) {
                 if (cv.tool == t) { if (t == Tool.BRUSH) openBrushPicker() else toolSettings(t) } else selectTool(t)
@@ -255,7 +265,7 @@ class DrawActivity : Activity(), CanvasView.Listener {
             dock.addView(b)
         }
         db(Tool.BRUSH); db(Tool.ERASER); db(Tool.SELECT)
-        gridBtn = iconButton(R.drawable.ic_grid, "도구", 56) { openToolGrid() }
+        gridBtn = iconButton(R.drawable.ic_grid, "도구", 56) { openToolGrid(it) }
         (gridBtn.layoutParams as LinearLayout.LayoutParams).setMargins(dp(2), 0, dp(2), 0)
         dock.addView(gridBtn)
         dock.addView(vDivider(28))
@@ -276,7 +286,7 @@ class DrawActivity : Activity(), CanvasView.Listener {
     }
 
     /** 도구 전체: 도크에 없는 도구와 기능 */
-    private fun openToolGrid() {
+    private fun openToolGrid(anchor: View = gridBtn) {
         cv.finishShapeEdit()
         val tiles = mutableListOf<GlassGrid.Tile>()
         for (t in gridTools) tiles.add(GlassGrid.Tile(toolIcons.getValue(t), toolNames.getValue(t), cv.tool == t) {
@@ -289,7 +299,7 @@ class DrawActivity : Activity(), CanvasView.Listener {
         tiles.add(GlassGrid.Tile(R.drawable.ic_photo, "사진 넣기") { if (loaded) pickImport() })
         tiles.add(GlassGrid.Tile(R.drawable.ic_timer, "참고·타이머", refPanel != null) { toggleReference() })
         tiles.add(GlassGrid.Tile(R.drawable.ic_tune, "도구 설정") { toolSettings(cv.tool) })
-        GlassGrid.show(gridBtn, "도구", tiles)
+        GlassGrid.show(anchor, "도구", tiles)
     }
 
     private val floatingScrolls = mutableListOf<HorizontalScrollView>()
@@ -400,6 +410,199 @@ class DrawActivity : Activity(), CanvasView.Listener {
         if (this::guideBar.isInitialized) guideBar.visibility = if (active) View.VISIBLE else View.GONE
     }
 
+    // ---------- 엄지 바퀴 (디자인 F) ----------
+    private lateinit var wheel: ToolWheel
+    private lateinit var nameLabel: TextView
+    private var toolLayout = "wheel"
+    private var wheelCorner = ToolWheel.Corner.BOTTOM_RIGHT
+    private var colorRing: ColorRing? = null
+    private val recentColors = mutableListOf<Int>()
+
+    private val slotDefs = listOf(
+        ToolWheel.Slot("brush", R.drawable.ic_pen, "브러시"), ToolWheel.Slot("eraser", R.drawable.ic_erase, "지우개"),
+        ToolWheel.Slot("select", R.drawable.ic_lasso, "선택"), ToolWheel.Slot("grid", R.drawable.ic_grid, "도구"),
+        ToolWheel.Slot("layers", R.drawable.ic_layers, "레이어"), ToolWheel.Slot("picker", R.drawable.ic_drop, "스포이드"),
+        ToolWheel.Slot("sym", R.drawable.ic_sym, "대칭 자"), ToolWheel.Slot("fill", R.drawable.ic_fill, "채우기"),
+        ToolWheel.Slot("lassofill", R.drawable.ic_lassof, "올가미 칠"), ToolWheel.Slot("lassoerase", R.drawable.ic_lassoe, "올가미 지움"),
+        ToolWheel.Slot("shape", R.drawable.ic_shape, "도형"), ToolWheel.Slot("text", R.drawable.ic_text, "텍스트"),
+        ToolWheel.Slot("vector", R.drawable.ic_vec, "벡터 편집"), ToolWheel.Slot("transform", R.drawable.ic_move, "변형"),
+        ToolWheel.Slot("filter", R.drawable.ic_filter, "필터"), ToolWheel.Slot("photo", R.drawable.ic_photo, "사진 넣기"),
+        ToolWheel.Slot("ref", R.drawable.ic_timer, "참고·타이머"), ToolWheel.Slot("guide", R.drawable.ic_guide, "안내선·투시"),
+    )
+    private val slotTools = mapOf(
+        "brush" to Tool.BRUSH, "eraser" to Tool.ERASER, "select" to Tool.SELECT, "picker" to Tool.PICKER, "fill" to Tool.FILL,
+        "lassofill" to Tool.LASSO_FILL, "lassoerase" to Tool.LASSO_ERASE, "shape" to Tool.SHAPE, "text" to Tool.TEXT, "vector" to Tool.VECTOR_EDIT,
+    )
+    private val defaultSlots = listOf("brush", "eraser", "select", "grid", "layers", "picker", "sym", "fill")
+
+    private val tintListener: () -> Unit = {
+        cv.invalidate()
+        if (this::wheel.isInitialized) refreshWheel()
+        for ((k, b) in toolButtons) b.setActive(k == cv.tool)
+        if (this::gridBtn.isInitialized) gridBtn.setActive(cv.tool in gridTools)
+        if (this::flipBtn.isInitialized) flipBtn.setActive(cv.flipped)
+        if (this::stabChip.isInitialized) stabChip.setCompoundDrawablesRelativeWithIntrinsicBounds(iconDrawable(R.drawable.ic_wave, C_ACTIVE), null, null, null)
+        sizeSlider.invalidate(); opacitySlider.invalidate()
+    }
+
+    private fun loadSlots(): List<ToolWheel.Slot> {
+        val ids = prefs.str("wheelSlots", "").split(',').filter { id -> slotDefs.any { it.id == id } }
+        val use = if (ids.size == 8) ids else defaultSlots
+        return use.map { id -> slotDefs.first { it.id == id } }
+    }
+
+    private fun buildWheel() {
+        wheel = ToolWheel(this)
+        wheel.setSlots(loadSlots())
+        wheel.onSlot = { s, v -> slotAction(s.id, v) }
+        wheel.onSlotLong = { i, v -> slotChooser(i, v) }
+        wheel.onColor = { openColorRing() }
+        wheel.onColorLong = { openColor() }
+        wheel.onRecent = { i -> recentColors.getOrNull(i)?.let { setColorFromUser(it) } }
+        wheel.onMoved = { c ->
+            if (c == null) setToolLayout("bar")
+            else { wheelCorner = c; prefs.put("wheelCorner", c.name); positionWheel() }
+        }
+        wheel.undoBtn.setOnClickListener { if (!repeatFired) cv.undo() }
+        wheel.redoBtn.setOnClickListener { if (!repeatFired) cv.redo() }
+        holdRepeat(wheel.undoBtn) { cv.undo() }
+        holdRepeat(wheel.redoBtn) { cv.redo() }
+        wheelCorner = try { ToolWheel.Corner.valueOf(prefs.str("wheelCorner", "BOTTOM_RIGHT")) } catch (e: Exception) { ToolWheel.Corner.BOTTOM_RIGHT }
+        try {
+            val arr = org.json.JSONArray(prefs.str("recentColors", "[]"))
+            for (i in 0 until arr.length()) recentColors.add(arr.getInt(i))
+        } catch (_: Exception) {}
+        if (recentColors.isEmpty()) recentColors.addAll(listOf(0xFF2A2A30.toInt(), 0xFFC9D2DE.toInt(), 0xFFFFE3CF.toInt(), 0xFFF4B183.toInt(), 0xFF3B4A6B.toInt(), 0xFF7C5CFF.toInt()))
+        wheel.setRecent(recentColors)
+        root.addView(wheel, FrameLayout.LayoutParams(wheel.sizePx, wheel.sizePx))
+        positionWheel()
+    }
+
+    private fun positionWheel() {
+        val off = dp(168) - wheel.sizePx / 2
+        val right = wheelCorner == ToolWheel.Corner.BOTTOM_RIGHT
+        val lp = FrameLayout.LayoutParams(wheel.sizePx, wheel.sizePx, Gravity.BOTTOM or (if (right) Gravity.END else Gravity.START))
+        lp.bottomMargin = off
+        if (right) lp.rightMargin = off else lp.leftMargin = off
+        wheel.layoutParams = lp
+        wheel.corner = wheelCorner
+        positionSideBars()
+    }
+
+    private fun setToolLayout(mode: String, announce: Boolean = true) {
+        toolLayout = if (mode == "bar") "bar" else "wheel"
+        prefs.put("toolLayout", toolLayout)
+        if (!uiHidden) {
+            wheel.visibility = if (toolLayout == "wheel") View.VISIBLE else View.GONE
+            dock.visibility = if (toolLayout == "bar") View.VISIBLE else View.GONE
+        }
+        positionSideBars()
+        if (announce) toast(if (toolLayout == "bar") "아래 막대로 바꿨어요 (더 보기 메뉴에서 바퀴로 돌아갈 수 있어요)" else "엄지 바퀴로 바꿨어요. 바퀴 판을 끌면 왼쪽·오른쪽으로 옮겨져요")
+    }
+
+    /** 바퀴 위치에 맞춰 슬라이더·레이어 창·애니메이션 막대가 겹치지 않게 */
+    private fun positionSideBars() {
+        if (!this::wheel.isInitialized || !this::layersPanel.isInitialized) return
+        val isWheel = toolLayout == "wheel"
+        val right = wheelCorner == ToolWheel.Corner.BOTTOM_RIGHT
+        (leftBar.layoutParams as? FrameLayout.LayoutParams)?.let { lp ->
+            if (isWheel && !right) { lp.gravity = Gravity.START or Gravity.TOP; lp.topMargin = dp(84) }
+            else { lp.gravity = Gravity.START or Gravity.CENTER_VERTICAL; lp.topMargin = 0 }
+            leftBar.layoutParams = lp
+        }
+        (layersPanel.layoutParams as? FrameLayout.LayoutParams)?.let { lp ->
+            lp.bottomMargin = when { !isWheel -> dp(104); right -> dp(340); else -> dp(24) }
+            layersPanel.layoutParams = lp
+        }
+        (animBar.layoutParams as? FrameLayout.LayoutParams)?.let { lp ->
+            lp.bottomMargin = if (isWheel) dp(24) else dp(104)
+            lp.leftMargin = if (isWheel && !right) dp(350) else dp(88)
+            lp.rightMargin = if (isWheel && right) dp(350) else dp(20)
+            animBar.layoutParams = lp
+        }
+    }
+
+    private fun toolTap(t: Tool) {
+        if (cv.tool == t) { if (t == Tool.BRUSH) openBrushPicker() else toolSettings(t) } else selectTool(t)
+    }
+
+    private fun slotAction(id: String, v: View) {
+        slotTools[id]?.let { toolTap(it); return }
+        when (id) {
+            "grid" -> openToolGrid(v)
+            "layers" -> toggleLayers()
+            "sym" -> symmetryDialog()
+            "guide" -> guideDialog()
+            "transform" -> if (loaded) cv.beginTransform()
+            "filter" -> if (loaded) FilterUi.filterMenu(this, cv)
+            "photo" -> if (loaded) pickImport()
+            "ref" -> toggleReference()
+        }
+        refreshWheel()
+    }
+
+    /** 칸을 길게 누르면: 이 칸에 둘 도구 고르기 */
+    private fun slotChooser(index: Int, anchor: View) {
+        val cur = loadSlots().map { it.id }.toMutableList()
+        val items = slotDefs.map { d ->
+            GlassMenu.Item(d.icon, d.label, false, cur[index] == d.id) {
+                val other = cur.indexOf(d.id)
+                if (other >= 0) cur[other] = cur[index]
+                cur[index] = d.id
+                prefs.put("wheelSlots", cur.joinToString(","))
+                wheel.setSlots(loadSlots())
+                refreshWheel()
+                toast("바퀴 칸을 '${d.label}'(으)로 바꿨어요")
+            }
+        }
+        GlassMenu.show(anchor, items, "이 칸에 둘 도구")
+    }
+
+    private fun refreshWheel() {
+        if (!this::wheel.isInitialized) return
+        val ids = HashSet<String>()
+        slotTools.entries.firstOrNull { it.value == cv.tool }?.let { ids.add(it.key) }
+        val slotIds = loadSlots().map { it.id }
+        if (ids.none { it in slotIds }) ids.add("grid")   // 바퀴에 없는 도구를 쓰는 중이면 '도구' 칸을 표시
+        if (this::layersPanel.isInitialized && layersPanel.visibility == View.VISIBLE) ids.add("layers")
+        if (cv.symmetry != Symmetry.NONE) ids.add("sym")
+        if (cv.guide != GuideType.NONE) ids.add("guide")
+        if (refPanel != null) ids.add("ref")
+        wheel.setActive(ids)
+        wheel.setColor(cv.color)
+        val eraser = cv.tool == Tool.ERASER
+        wheel.setLabel(if (eraser) "지우개 ${fmtSize(cv.eraserSize)}" else "${cv.brushType.label} ${fmtSize(cv.brushSize)}")
+    }
+
+    private fun pushRecent(c: Int) {
+        val cc = c or 0xFF000000.toInt()
+        recentColors.remove(cc); recentColors.add(0, cc)
+        while (recentColors.size > 6) recentColors.removeAt(recentColors.size - 1)
+        prefs.put("recentColors", org.json.JSONArray(recentColors).toString())
+        if (this::wheel.isInitialized) wheel.setRecent(recentColors)
+    }
+
+    private fun setColorFromUser(c: Int) {
+        cv.color = c
+        if (cv.tool == Tool.PICKER || cv.tool == Tool.ERASER) selectTool(Tool.BRUSH)
+        syncSliders()
+        pushRecent(c)
+        saveToolSettings()
+    }
+
+    private fun openColorRing() {
+        if (colorRing != null) return
+        cv.finishShapeEdit()
+        val cx = wheel.left + wheel.width / 2f
+        val cy = wheel.top + wheel.height / 2f
+        val ring = ColorRing(this, cx, cy, cv.color, recentColors,
+            onLive = { c -> cv.color = c; syncSliders() },
+            onDone = { c -> colorRing = null; setColorFromUser(c) },
+            onMore = { colorRing = null; openColor() })
+        colorRing = ring
+        root.addView(ring, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+    }
+
     // ---------- 화면 정리 (네 손가락 톡) ----------
     private var uiHidden = false
     private var showUiDot: View? = null
@@ -409,7 +612,9 @@ class DrawActivity : Activity(), CanvasView.Listener {
     private fun setUiHidden(hide: Boolean) {
         uiHidden = hide
         val vis = if (hide) View.GONE else View.VISIBLE
-        for (v in listOf<View>(topLeft, topRight, leftBar, dock)) v.visibility = vis
+        for (v in listOf<View>(topLeft, topRight, leftBar)) v.visibility = vis
+        dock.visibility = if (!hide && toolLayout == "bar") View.VISIBLE else View.GONE
+        wheel.visibility = if (!hide && toolLayout == "wheel") View.VISIBLE else View.GONE
         if (hide && layersPanel.visibility == View.VISIBLE) toggleLayers()
         if (hide) {
             val dot = iconButton(R.drawable.ic_hide, "도구 보이기", 40) { setUiHidden(false) }
@@ -505,7 +710,8 @@ class DrawActivity : Activity(), CanvasView.Listener {
     private fun updateAnimUi() {
         val on = cv.doc.anim.enabled
         animBar.visibility = if (on) View.VISIBLE else View.GONE
-        cv.fitInsets.bottom = dp(if (on) 230 else 104)
+        cv.fitInsets.bottom = dp(if (on) 230 else 16)
+        positionSideBars()
         if (on) animBar.refresh()
     }
 
@@ -566,6 +772,7 @@ class DrawActivity : Activity(), CanvasView.Listener {
         if (this::vectorBar.isInitialized) vectorBar.visibility = if (t == Tool.VECTOR_EDIT) View.VISIBLE else View.GONE
         syncSliders()
         prefs.put("tool", t.name)
+        refreshWheel()
     }
 
     private fun syncSliders() {
@@ -573,6 +780,8 @@ class DrawActivity : Activity(), CanvasView.Listener {
         val size = if (eraser) cv.eraserSize else cv.brushSize
         val op = if (eraser) cv.eraserOpacity else cv.brushOpacity
         sizeSlider.value = sizeToSlider(size); sizeSlider.text = fmtSize(size)
+        Tint.set(cv.color)
+        refreshWheel()
         opacitySlider.value = op; opacitySlider.text = "${(op * 100).toInt()}%"
         colorDot.color = cv.color
         updateStabChip()
@@ -609,11 +818,7 @@ class DrawActivity : Activity(), CanvasView.Listener {
     }
 
     private fun openColor() {
-        ColorDialog.show(this, cv.color) { c ->
-            cv.color = c
-            if (cv.tool == Tool.PICKER || cv.tool == Tool.ERASER) selectTool(Tool.BRUSH)
-            syncSliders()
-        }
+        ColorDialog.show(this, cv.color) { c -> setColorFromUser(c) }
     }
 
     private fun toolSettings(t: Tool) {
@@ -723,13 +928,14 @@ class DrawActivity : Activity(), CanvasView.Listener {
         box.addView(group)
         seekRow(box, "방사 대칭 개수", 22, cv.radialCount - 2, { "${it + 2}" }) { cv.radialCount = it + 2; cv.invalidate() }
         box.addView(label("대칭 자는 브러시·지우개에 적용되고, 캔버스 가운데를 기준으로 해요.", 11f, C_TEXT2))
-        AlertDialog.Builder(this).setTitle("대칭 자").setView(box).setPositiveButton("닫기", null).show()
+        AlertDialog.Builder(this).setTitle("대칭 자").setView(box).setPositiveButton("닫기", null).setOnDismissListener { refreshWheel() }.show()
     }
 
     private fun toggleLayers() {
         cv.finishShapeEdit()
         if (layersPanel.visibility == View.VISIBLE) layersPanel.visibility = View.GONE
         else { layersPanel.visibility = View.VISIBLE; layersPanel.refresh() }
+        refreshWheel()
         // 위에 뜨는 막대가 레이어 창에 가리지 않게 왼쪽으로 비켜 줌
         val shift = if (layersPanel.visibility == View.VISIBLE) dp(350) else 0
         for (v in floatingScrolls + listOf<View>(vectorBar)) {
@@ -763,7 +969,7 @@ class DrawActivity : Activity(), CanvasView.Listener {
         box.addView(label("그리기 보조를 켜면 선을 긋기 시작한 방향과 가장 가까운 안내선(가로·세로·소실점 쪽)으로 곧게 그려져요. 투시는 소실점이 캔버스 밖에 있어도 돼요 (화면을 줄이면 보여요).", 12f, C_TEXT2))
         val scroll = android.widget.ScrollView(this); scroll.addView(box)
         dlg = AlertDialog.Builder(this).setTitle("안내선·투시 자").setView(scroll)
-            .setPositiveButton("닫기", null).setOnDismissListener { saveToolSettings(); dlg = null }.show()
+            .setPositiveButton("닫기", null).setOnDismissListener { saveToolSettings(); dlg = null; refreshWheel() }.show()
     }
 
     private var dlg: AlertDialog? = null
@@ -772,6 +978,7 @@ class DrawActivity : Activity(), CanvasView.Listener {
         val p = refPanel
         if (p != null) {
             p.stop(); root.removeView(p); refPanel = null
+            refreshWheel()
             return
         }
         val np = ReferencePanel(this, onPickImages = { pickImages() }, onClose = {
@@ -781,6 +988,7 @@ class DrawActivity : Activity(), CanvasView.Listener {
         lp.topMargin = dp(60); lp.rightMargin = dp(12)
         root.addView(np, lp)
         refPanel = np
+        refreshWheel()
     }
 
     @Suppress("DEPRECATION")
@@ -811,9 +1019,12 @@ class DrawActivity : Activity(), CanvasView.Listener {
         val items = listOf(
             I(R.drawable.ic_fit, "화면 맞춤", false, false) { cv.fitToView() },
             I(R.drawable.ic_hide, "도구 숨기기 (네 손가락 톡)", false, false) { setUiHidden(true) },
+            I(R.drawable.ic_grid, if (toolLayout == "wheel") "도구 배치: 아래 막대로 바꾸기" else "도구 배치: 엄지 바퀴로 바꾸기", false, false) {
+                setToolLayout(if (toolLayout == "wheel") "bar" else "wheel")
+            },
             I(R.drawable.ic_save, "저장", false, false) { save { toast("저장했어요") } },
             I(R.drawable.ic_share, "내보내기", false, false) { exportDialog() },
-            I(R.drawable.ic_edit, "그림 이름 바꾸기", false, false) { ColorDialog.askText(this, "그림 이름", meta.name) { meta.name = it; modified = true } },
+            I(R.drawable.ic_edit, "그림 이름 바꾸기", false, false) { ColorDialog.askText(this, "그림 이름", meta.name) { meta.name = it; modified = true; nameLabel.text = it } },
             I(R.drawable.ic_adjust, "캔버스 배경색 바꾸기", false, false) { ColorDialog.show(this, cv.doc.bgColor, "캔버스 배경색") { cv.setBackground(it) } },
             I(R.drawable.ic_pen, "S펜으로만 그리기", false, cv.stylusOnly) { cv.stylusOnly = !cv.stylusOnly; saveToolSettings() },
             I(R.drawable.ic_wave, "필압 설정 (세기 ${(cv.pressureStrength * 100).toInt()})", false, false) { pressureDialog() },
@@ -865,6 +1076,13 @@ class DrawActivity : Activity(), CanvasView.Listener {
             • 두 손가락을 대고 가만히 있기: 계속 되돌리기 (점점 빨라짐)
             • 네 손가락 톡: 도구 숨기기/보이기 (그림만 크게 보기)
             • S펜만 그리기가 켜져 있으면 한 손가락은 화면 이동
+
+            [엄지 바퀴]
+            • 바퀴 칸을 누르면 그 도구, 선택된 칸을 한 번 더 누르면 설정
+            • 칸을 길게 누르면 그 칸에 둘 도구를 바꿀 수 있어요
+            • 바퀴 가운데 색 = 색 고리 (길게 누르면 자세한 색 창), 바퀴 밖 점 = 최근 색
+            • 바퀴 판을 끌어서 왼쪽 아래 ↔ 오른쪽 아래로 옮기고, 아래 가운데에 놓으면 막대로 바뀌어요
+            • 유리 막대들은 지금 고른 색으로 물들어요
 
             [S펜]
             • 옆 버튼을 누른 채 그리기: 지우개
@@ -993,6 +1211,7 @@ class DrawActivity : Activity(), CanvasView.Listener {
     }
 
     override fun onDestroy() {
+        Tint.removeListener(tintListener)
         refPanel?.stop()
         refPanel = null
         super.onDestroy()
@@ -1063,6 +1282,10 @@ class DrawActivity : Activity(), CanvasView.Listener {
     override fun onHistoryChanged() {
         undoBtn.setEnabledLook(cv.history.canUndo)
         redoBtn.setEnabledLook(cv.history.canRedo)
+        if (this::wheel.isInitialized) {
+            wheel.undoBtn.setEnabledLook(cv.history.canUndo)
+            wheel.redoBtn.setEnabledLook(cv.history.canRedo)
+        }
     }
 
     override fun onLayersChanged() {
@@ -1096,7 +1319,12 @@ class DrawActivity : Activity(), CanvasView.Listener {
 
     override fun onColorPicked(color: Int) {
         syncSliders()
+        // 스포이드로 고른 색은 손을 뗀 뒤 최근 색에 넣음
+        root.removeCallbacks(pushPicked)
+        root.postDelayed(pushPicked, 700)
     }
+
+    private val pushPicked = Runnable { pushRecent(cv.color) }
 
     private var captureScheduled = false
 

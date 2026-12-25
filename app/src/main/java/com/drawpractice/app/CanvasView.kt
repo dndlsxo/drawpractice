@@ -524,7 +524,8 @@ class CanvasView(context: Context) : View(context) {
     }
 
     override fun onDraw(canvas: Canvas) {
-        canvas.drawColor(C_BG)
+        drawDesk(canvas)
+        if (!capturing) scheduleBackdrop()
         if (!ready) return
         val sc = currentScale()
         canvas.save()
@@ -3210,6 +3211,73 @@ class CanvasView(context: Context) : View(context) {
             undoHoldDelay = max(70L, (undoHoldDelay * 0.85f).toLong())
             uiHandler.postDelayed(this, undoHoldDelay)
         }
+    }
+
+
+    // =====================================================================
+    // 책상 배경 빛 + 유리에 비칠 그림 (Backdrop)
+    // =====================================================================
+
+    private val deskPaint = Paint()
+    private var deskTint = 0
+    private var deskW = 0
+    private var deskH = 0
+
+    /** 어두운 책상 + 지금 색으로 은은하게 번지는 빛 */
+    private fun drawDesk(c: Canvas) {
+        c.drawColor(C_BG)
+        if (width == 0) return
+        if (deskTint != Tint.base || deskW != width || deskH != height) {
+            deskTint = Tint.base; deskW = width; deskH = height
+            deskPaint.shader = android.graphics.RadialGradient(width * 0.7f, height * 0.18f, max(width, height) * 0.7f,
+                Tint.withAlpha(0.22f), 0, android.graphics.Shader.TileMode.CLAMP)
+        }
+        c.drawRect(0f, 0f, width.toFloat(), height.toFloat(), deskPaint)
+    }
+
+    private var capturing = false
+    private var backdropPending = false
+    private var lastBackdrop = 0L
+    private var bdA: Bitmap? = null
+    private var bdB: Bitmap? = null
+    private val backdropRunnable = Runnable { backdropPending = false; captureBackdrop() }
+
+    private fun scheduleBackdrop() {
+        if (backdropPending || width == 0 || !Backdrop.enabled) return
+        backdropPending = true
+        val gap = if (stroking) 90L else 40L
+        val wait = max(0L, lastBackdrop + gap - SystemClock.uptimeMillis())
+        uiHandler.postDelayed(backdropRunnable, wait)
+    }
+
+    /** 지금 화면을 1/8 크기로 찍어 흐리게 → 유리 판들이 자기 자리 부분을 비춤 */
+    fun captureBackdrop() {
+        if (width == 0 || height == 0) return
+        val s = Backdrop.SCALE
+        val bw = max(1, width / s); val bh = max(1, height / s)
+        var b = if (Backdrop.bitmap === bdA) bdB else bdA
+        if (b == null || b.width != bw || b.height != bh) {
+            b?.recycle()
+            b = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888)
+            if (Backdrop.bitmap === bdA) bdB = b else bdA = b
+        }
+        val c = Canvas(b!!)
+        c.drawColor(0, PorterDuff.Mode.CLEAR)
+        c.scale(1f / s, 1f / s)
+        capturing = true
+        try { onDraw(c) } catch (_: Throwable) {} finally { capturing = false }
+        Backdrop.blur(b, 3)
+        val loc = IntArray(2); getLocationOnScreen(loc)
+        Backdrop.publish(b, loc[0], loc[1])
+        lastBackdrop = SystemClock.uptimeMillis()
+    }
+
+    override fun onDetachedFromWindow() {
+        super.onDetachedFromWindow()
+        uiHandler.removeCallbacks(backdropRunnable)
+        backdropPending = false
+        if (Backdrop.bitmap === bdA || Backdrop.bitmap === bdB) Backdrop.clear()
+        bdA?.recycle(); bdB?.recycle(); bdA = null; bdB = null
     }
 
     private companion object {
