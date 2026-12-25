@@ -83,6 +83,43 @@ for i in range(0, 37):
   adb shell input stylus motionevent UP $last
 }
 
+
+# 화면에서 글자/설명으로 찾은 요소의 범위 "x1 y1 x2 y2"
+find_bounds() {
+  adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
+  adb pull /sdcard/ui.xml "$OUT/ui.xml" >/dev/null 2>&1
+  python3 - "$1" "$OUT/ui.xml" <<'PY'
+import sys, re, xml.etree.ElementTree as ET
+want, path = sys.argv[1], sys.argv[2]
+try: root = ET.parse(path).getroot()
+except Exception: print("NOTFOUND"); sys.exit()
+for n in root.iter("node"):
+    v = n.get("content-desc") or n.get("text") or ""
+    if (v.startswith(want[:-1]) if want.endswith("*") else v == want):
+        print(" ".join(re.findall(r"\d+", n.get("bounds")))); break
+else: print("NOTFOUND")
+PY
+}
+
+long_text() {
+  local b; b=$(find_bounds "$1")
+  if [[ "$b" == "NOTFOUND" ]]; then echo "   !! 못 찾음(길게): $1" | tee -a "$LOG"; return 1; fi
+  set -- $b; local x=$(( ($1 + $3) / 2 )) y=$(( ($2 + $4) / 2 ))
+  adb shell input swipe $x $y $x $y 900; sleep 1
+}
+
+# 바퀴 판(칸 사이 빈 곳)을 잡고 (ex, ey)로 끌기
+drag_wheel() {
+  local b; b=$(find_bounds "도구 바퀴*")
+  if [[ "$b" == "NOTFOUND" ]]; then echo "   !! 바퀴 없음" | tee -a "$LOG"; return 1; fi
+  set -- $b $1 $2
+  local sxy; sxy=$(python3 -c "
+import math
+x1,y1,x2,y2=$1,$2,$3,$4; cx=(x1+x2)/2; cy=(y1+y2)/2; r=(x2-x1)/2*0.88
+a=math.radians(-67.5); print(int(cx+r*math.cos(a)), int(cy+r*math.sin(a)))")
+  adb shell input swipe $sxy $5 $6 900; sleep 1
+}
+
 adb logcat -c
 # 전체 화면 첫 안내(Viewing full screen)가 버튼을 가리지 않도록
 adb shell settings put secure immersive_mode_confirmations confirmed
@@ -131,8 +168,8 @@ tap_text "합성 모드" && shot 09_blend_dialog && adb shell input keyevent BAC
 tap_text "레이어"
 
 step "6. 색 선택 창"
-tap_text "색"; shot 10_color_dialog
-tap_text "확인"
+tap_text "색"; shot 10_color_ring
+tap_text "완료"
 
 step "7. 브러시 설정 (선택된 브러시를 한 번 더)"
 tap_text "브러시"; shot 11_brush_settings
@@ -265,6 +302,19 @@ tap_text "✓ 완료"; sleep 1
 tap_text "도구"; tap_text "안내선·투시"; tap_text "끄기"; tap_text "닫기"
 tap_text "더 보기"; tap_text "도구 숨기기*"; sleep 1; shot 62_ui_hidden
 tap_text "도구 보이기"; sleep 1; shot 63_ui_shown
+
+step "14-12. 엄지 바퀴: 옮기기 · 칸 바꾸기 · 색 고리 · 막대"
+sleep 1; shot 64_wheel
+read W H <<< "$(adb shell wm size | grep -oE '[0-9]+x[0-9]+' | tail -1 | tr 'x' ' ')"
+drag_wheel 420 $((H - 420)); sleep 1; shot 65_wheel_left
+drag_wheel $((W - 420)) $((H - 420)); sleep 1
+long_text "채우기"; sleep 1; shot 66_slot_menu
+tap_text "도형"; sleep 1; shot 67_slot_changed
+long_text "도형"; tap_text "채우기"
+tap_text "색"; sleep 1; shot 68_color_ring
+tap_text "완료"
+tap_text "더 보기"; tap_text "도구 배치: 아래 막대로 바꾸기"; sleep 1; shot 69_bar_mode
+tap_text "더 보기"; tap_text "도구 배치: 엄지 바퀴로 바꾸기"; sleep 1
 
 step "15. 갤러리로 돌아가기 (자동 저장)"
 tap_text "갤러리로"; sleep 4; shot 24_gallery_saved

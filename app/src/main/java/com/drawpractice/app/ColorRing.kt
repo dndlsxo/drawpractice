@@ -1,7 +1,6 @@
 package com.drawpractice.app
 
 import android.annotation.SuppressLint
-import android.app.Activity
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
@@ -27,7 +26,7 @@ import kotlin.math.sin
  */
 @SuppressLint("ViewConstructor", "ClickableViewAccessibility")
 class ColorRing(
-    private val act: Activity,
+    private val act: android.content.Context,
     centerX: Float, centerY: Float,
     private val original: Int,
     recent: List<Int>,
