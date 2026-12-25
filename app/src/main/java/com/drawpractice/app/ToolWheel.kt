@@ -91,6 +91,8 @@ class ToolWheel(ctx: Context) : FrameLayout(ctx) {
             val b = context.iconButton(s.icon, s.label, 52) { v -> onSlot(s, v) }
             b.setOnLongClickListener { v -> onSlotLong(i, v); true }
             b.layoutParams = LayoutParams(context.dp(52), context.dp(52))
+            b.outlineProvider = null
+            b.elevation = context.dp(16).toFloat()
             slotButtons.add(b)
             addView(b)
         }
@@ -109,13 +111,16 @@ class ToolWheel(ctx: Context) : FrameLayout(ctx) {
                     shape = GradientDrawable.OVAL; setColor(Tint.accent); setStroke(context.dp(2), 0xD9FFFFFF.toInt())
                 }, null)
                 b.drawable?.setTint(Tint.onAccent)
-                b.elevation = context.dp(8).toFloat()
+                b.outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
+                b.elevation = context.dp(22).toFloat()
                 b.outlineSpotShadowColor = Tint.accent
                 b.outlineAmbientShadowColor = Tint.accent
             } else {
                 b.background = ripple(null, ovalBg(0xFFFFFFFF.toInt()))
                 b.drawable?.setTint(C_TEXT)
-                b.elevation = 0f
+                // 바퀴 판(높이 12dp)보다 위에 있어야 보이고 눌림. 그림자는 없이
+                b.outlineProvider = null
+                b.elevation = context.dp(16).toFloat()
             }
         }
     }
@@ -142,7 +147,7 @@ class ToolWheel(ctx: Context) : FrameLayout(ctx) {
             d.background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL; setColor(col or 0xFF000000.toInt()); setStroke(context.dp(2), 0xFFFFFFFF.toInt())
             }
-            d.elevation = context.dp(4).toFloat()
+            d.elevation = context.dp(16).toFloat()
             d.setOnClickListener { onRecent(i) }
             d.layoutParams = LayoutParams(context.dp(26), context.dp(26))
             dots.add(d); addView(d)
