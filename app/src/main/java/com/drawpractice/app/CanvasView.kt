@@ -2882,7 +2882,7 @@ class CanvasView(context: Context) : View(context) {
         return android.graphics.PointF(b.centerX(), b.top - off)
     }
 
-    private val handlePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val qsPaint = Paint(Paint.ANTI_ALIAS_FLAG)
 
     private fun drawShapeHandles(canvas: Canvas, sc: Float, sh: QShape) {
         val dens = resources.displayMetrics.density
@@ -2896,17 +2896,17 @@ class CanvasView(context: Context) : View(context) {
             val b = RectF(); sh.path().computeBounds(b, true)
             overlayPaint.strokeWidth = 1.5f * dens / sc
             canvas.drawLine(b.centerX(), b.top, rh.x, rh.y, overlayPaint)
-            handlePaint.style = Paint.Style.FILL; handlePaint.color = 0xFF0A84FF.toInt()
-            canvas.drawCircle(rh.x, rh.y, r, handlePaint)
-            handlePaint.style = Paint.Style.STROKE; handlePaint.color = 0xFFFFFFFF.toInt(); handlePaint.strokeWidth = 1.5f * dens / sc
-            canvas.drawArc(RectF(rh.x - r * 0.55f, rh.y - r * 0.55f, rh.x + r * 0.55f, rh.y + r * 0.55f), -60f, 280f, false, handlePaint)
+            qsPaint.style = Paint.Style.FILL; qsPaint.color = 0xFF0A84FF.toInt()
+            canvas.drawCircle(rh.x, rh.y, r, qsPaint)
+            qsPaint.style = Paint.Style.STROKE; qsPaint.color = 0xFFFFFFFF.toInt(); qsPaint.strokeWidth = 1.5f * dens / sc
+            canvas.drawArc(RectF(rh.x - r * 0.55f, rh.y - r * 0.55f, rh.x + r * 0.55f, rh.y + r * 0.55f), -60f, 280f, false, qsPaint)
         }
         if (shapeDrag == DRAG_HOLD) return
         for (h in sh.handles()) {
-            handlePaint.style = Paint.Style.FILL; handlePaint.color = 0xFFFFFFFF.toInt()
-            canvas.drawCircle(h.x, h.y, r, handlePaint)
-            handlePaint.style = Paint.Style.STROKE; handlePaint.color = 0xFF0A84FF.toInt(); handlePaint.strokeWidth = 2f * dens / sc
-            canvas.drawCircle(h.x, h.y, r, handlePaint)
+            qsPaint.style = Paint.Style.FILL; qsPaint.color = 0xFFFFFFFF.toInt()
+            canvas.drawCircle(h.x, h.y, r, qsPaint)
+            qsPaint.style = Paint.Style.STROKE; qsPaint.color = 0xFF0A84FF.toInt(); qsPaint.strokeWidth = 2f * dens / sc
+            canvas.drawCircle(h.x, h.y, r, qsPaint)
         }
     }
 
@@ -3111,10 +3111,10 @@ class CanvasView(context: Context) : View(context) {
         canvas.restore()
         val r = (if (guideEditing) 11f else 6f) * dens / sc
         for (p in guidePoints()) {
-            handlePaint.style = Paint.Style.FILL; handlePaint.color = if (guideEditing) 0xFF0A84FF.toInt() else 0x990A84FF.toInt()
-            canvas.drawCircle(p.x, p.y, r, handlePaint)
-            handlePaint.style = Paint.Style.STROKE; handlePaint.color = 0xFFFFFFFF.toInt(); handlePaint.strokeWidth = 2f * dens / sc
-            canvas.drawCircle(p.x, p.y, r, handlePaint)
+            qsPaint.style = Paint.Style.FILL; qsPaint.color = if (guideEditing) 0xFF0A84FF.toInt() else 0x990A84FF.toInt()
+            canvas.drawCircle(p.x, p.y, r, qsPaint)
+            qsPaint.style = Paint.Style.STROKE; qsPaint.color = 0xFFFFFFFF.toInt(); qsPaint.strokeWidth = 2f * dens / sc
+            canvas.drawCircle(p.x, p.y, r, qsPaint)
         }
     }
 
