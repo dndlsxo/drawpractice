@@ -120,6 +120,15 @@ a=math.radians(-67.5); print(int(cx+r*math.cos(a)), int(cy+r*math.sin(a)))")
   adb shell input swipe $sxy $5 $6 900; sleep 1
 }
 
+
+# 긴 메뉴 아래쪽 항목: 못 찾으면 메뉴를 위로 밀어 올린 뒤 다시
+tap_menu() {
+  _tap_once "$1" && return 0
+  read W H <<< "$(adb shell wm size | grep -oE '[0-9]+x[0-9]+' | tail -1 | tr 'x' ' ')"
+  adb shell input swipe $((W - 280)) $((H - 400)) $((W - 280)) 500 400; sleep 1
+  tap_text "$1"
+}
+
 adb logcat -c
 # 전체 화면 첫 안내(Viewing full screen)가 버튼을 가리지 않도록
 adb shell settings put secure immersive_mode_confirmations confirmed
@@ -208,7 +217,7 @@ tap_text "좌우 반전"
 
 step "13. 메뉴 / 사용법"
 tap_text "더 보기"; shot 21_menu
-tap_text "제스처·단축키 안내"; shot 22_help
+tap_menu "제스처·단축키 안내"; shot 22_help
 tap_text "확인"
 
 step "14. 내보내기"
@@ -236,17 +245,17 @@ adb shell input stylus swipe $CX $((CY - H / 3)) $CX $((CY - H / 4)) 400; sleep 
 tap_text "브러시"
 
 step "14-4. 애니메이션 모드"
-tap_text "더 보기"; tap_text "애니메이션 모드 켜기 (레이어 = 프레임)"; sleep 2; shot 36_anim_mode
+tap_text "더 보기"; tap_menu "애니메이션 모드 켜기 (레이어 = 프레임)"; sleep 2; shot 36_anim_mode
 tap_text "+ 프레임"; sleep 1
 adb shell input stylus swipe $((CX - 100)) $((CY + 50)) $((CX + 100)) $((CY + 80)) 300
 sleep 1; shot 37_anim_frame2_onion
 tap_text "▶ 재생"; sleep 2; shot 38_anim_playing
 tap_text "⏸ 멈춤"
 tap_text "⚙ 설정"; shot 39_anim_settings; tap_text "닫기"
-tap_text "더 보기"; tap_text "애니메이션 모드 끄기"; sleep 1
+tap_text "더 보기"; tap_menu "애니메이션 모드 끄기"; sleep 1
 
 step "14-5. 키보드 단축키 설정"
-tap_text "더 보기"; tap_text "키보드 단축키 설정"; sleep 1; shot 40_shortcuts
+tap_text "더 보기"; tap_menu "키보드 단축키 설정"; sleep 1; shot 40_shortcuts
 tap_text "닫기"
 
 step "14-6. 브러시 고르기 창 + 편집기"

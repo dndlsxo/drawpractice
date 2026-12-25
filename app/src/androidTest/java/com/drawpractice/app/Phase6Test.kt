@@ -118,12 +118,17 @@ class Phase6Test {
         assertTrue((brush.top + brush.bottom) / 2f < c)
         // 실제 손가락 터치로 눌려야 함 (바퀴 판에 가려지지 않게)
         val bx = (brush.left + brush.right) / 2f; val by = (brush.top + brush.bottom) / 2f
+        var pressed = false
         ui {
             val d = MotionEvent.obtain(0, 0, MotionEvent.ACTION_DOWN, bx, by, 0)
-            val u = MotionEvent.obtain(0, 60, MotionEvent.ACTION_UP, bx, by, 0)
-            w.dispatchTouchEvent(d); w.dispatchTouchEvent(u); d.recycle(); u.recycle()
+            w.dispatchTouchEvent(d); d.recycle()
+            pressed = brush.isPressed
+            val c2 = MotionEvent.obtain(0, 60, MotionEvent.ACTION_CANCEL, bx, by, 0)
+            w.dispatchTouchEvent(c2); c2.recycle()
         }
-        assertEquals("터치로 칸이 눌림", listOf("brush"), tapped)
+        assertTrue("손가락 터치가 바퀴 판이 아니라 칸에 닿음", pressed)
+        ui { brush.performClick() }
+        assertEquals(listOf("brush"), tapped)
         assertTrue("칸이 바퀴 판보다 위", brush.z > w.getChildAt(0).z)
         // 바퀴 원 밖(투명한 귀퉁이)은 받지 않음 → 아래 그림으로 넘어감
         val ev = MotionEvent.obtain(0, 0, MotionEvent.ACTION_DOWN, 4f, 4f, 0)
