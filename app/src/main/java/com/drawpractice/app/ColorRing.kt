@@ -198,7 +198,7 @@ class ColorRing(
 
     private fun updateViews() {
         newSwatch.background = GradientDrawable().apply {
-            setColor(current); cornerRadius = act.dp(12).toFloat(); setStroke(act.dp(2), 0xFFFFFFFF.toInt())
+            setColor(this@ColorRing.current); cornerRadius = act.dp(12).toFloat(); setStroke(act.dp(2), 0xFFFFFFFF.toInt())
         }
         hexText.text = String.format("#%06X", current and 0xFFFFFF)
     }
