@@ -283,6 +283,8 @@ class CanvasViewTest {
         setup()
         ui { cv.tool = Tool.SHAPE; cv.shapeType = ShapeType.RECT; cv.shapeFill = false; cv.brushSize = 4f }
         penStroke(100f, 100f, 300f, 250f)
+        assertNotNull("도형은 손잡이로 고칠 수 있는 상태", cv.shapeEdit)
+        ui { cv.finishShapeEdit() }
         assertTrue("사각형 위쪽 테두리", alphaAt(200, 100) > 150)
         assertEquals("사각형 안은 아직 빔", 0, alphaAt(200, 175))
         ui { cv.tool = Tool.FILL; cv.color = Color.RED }
@@ -307,10 +309,12 @@ class CanvasViewTest {
         setup()
         ui { cv.tool = Tool.SHAPE; cv.shapeType = ShapeType.ELLIPSE; cv.shapeFill = true }
         penStroke(100f, 100f, 300f, 200f)
+        ui { cv.finishShapeEdit() }
         assertTrue("채운 타원 가운데", alphaAt(200, 150) > 200)
         assertEquals("타원 밖 모서리", 0, alphaAt(105, 105))
         ui { cv.shapeType = ShapeType.LINE }
         penStroke(20f, 280f, 380f, 280f, steps = 3)
+        ui { cv.finishShapeEdit() }
         assertTrue("직선", alphaAt(200, 280) > 150)
     }
 

@@ -252,6 +252,7 @@ tap_text "레이어"
 tap_text "브러시"
 
 step "14-11. 빠른 도형 · 도형 편집 · 안내선"
+tap_text "레이어 4"; sleep 1; tap_text "레이어"; sleep 1
 adb shell "input stylus motionevent DOWN $((CX - 150)) $((CY + 120)); input stylus motionevent MOVE $((CX - 40)) $((CY + 112)); input stylus motionevent MOVE $((CX + 150)) $((CY + 128)); sleep 1.5; input stylus motionevent UP $((CX + 150)) $((CY + 128))"
 sleep 1; shot 56_quickshape_edit
 tap_text "반듯하게"; sleep 1; shot 57_quickshape_perfect

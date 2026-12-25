@@ -1578,6 +1578,7 @@ class CanvasView(context: Context) : View(context) {
     }
 
     fun addLayer() {
+        settleShape()
         val l = Layer.blank(doc.width, doc.height, doc.nextLayerName())
         l.parent = doc.current.let { if (it.isFolder) null else it.parent }
         val idx = doc.currentIndex + 1
@@ -1586,6 +1587,7 @@ class CanvasView(context: Context) : View(context) {
     }
 
     fun duplicateLayer() {
+        settleShape()
         val src = doc.current
         if (src.isFolder) {
             val before = snapshot()
@@ -1614,6 +1616,7 @@ class CanvasView(context: Context) : View(context) {
     }
 
     fun deleteLayer() {
+        settleShape()
         if (doc.layers.size <= 1) { clearLayer(); return }
         val l = doc.current
         if (l.isFolder) {
@@ -1631,6 +1634,7 @@ class CanvasView(context: Context) : View(context) {
     }
 
     fun moveLayer(up: Boolean) {
+        settleShape()
         val cur = doc.current
         if (cur.isFolder || cur.parent != null || doc.layers.any { it.isFolder }) { moveBlock(up); return }
         val from = doc.currentIndex
@@ -1668,6 +1672,7 @@ class CanvasView(context: Context) : View(context) {
     }
 
     fun mergeDown() {
+        settleShape()
         val idx = doc.currentIndex
         if (idx <= 0) return
         if (doc.current.parent !== doc.layers[idx - 1].parent && !doc.layers[idx - 1].isFolder) {
@@ -1699,6 +1704,7 @@ class CanvasView(context: Context) : View(context) {
     }
 
     fun clearLayer() {
+        settleShape()
         val l = doc.current
         if (l.isAdjust) return
         val vec = l.vector
@@ -1718,6 +1724,7 @@ class CanvasView(context: Context) : View(context) {
 
     /** 레이어 좌우 뒤집기 (그림 자체를 뒤집음) */
     fun flipLayerContent(horizontal: Boolean) {
+        settleShape()
         val l = doc.current
         if (l.isAdjust) return
         val vec = l.vector
@@ -1744,6 +1751,7 @@ class CanvasView(context: Context) : View(context) {
     }
 
     fun selectLayer(l: Layer) {
+        settleShape()
         doc.current = l
         vSel.clear(); listener?.onVectorSelection(0)
         if (doc.anim.enabled) recompositeAll()
@@ -1752,16 +1760,19 @@ class CanvasView(context: Context) : View(context) {
 
     /** 슬라이더를 움직이는 중: 기록 없이 바로 반영 */
     fun previewProps(l: Layer, p: LayerProps) {
+        settleShape()
         l.apply(p)
         recompositeAll()
     }
 
     fun commitProps(l: Layer, before: LayerProps, after: LayerProps) {
+        settleShape()
         l.apply(after)
         if (before != after) pushAndRefresh(PropsEdit(l, before, after)) else recompositeAll()
     }
 
     fun setBackground(c: Int) {
+        settleShape()
         val before = doc.bgColor
         doc.bgColor = c
         pushAndRefresh(BgEdit(before, c))
@@ -1778,6 +1789,7 @@ class CanvasView(context: Context) : View(context) {
     // =====================================================================
 
     fun addVectorLayer() {
+        settleShape()
         val l = Layer.blank(doc.width, doc.height, "벡터 " + doc.nextLayerName().removePrefix("레이어 "))
         l.vector = mutableListOf()
         l.parent = doc.current.let { if (it.isFolder) null else it.parent }
@@ -1788,6 +1800,7 @@ class CanvasView(context: Context) : View(context) {
 
     /** 벡터 레이어를 일반(래스터) 레이어로 바꿈 */
     fun rasterizeCurrent() {
+        settleShape()
         val l = doc.current
         val spec = l.text
         if (spec != null) {
@@ -1973,6 +1986,7 @@ class CanvasView(context: Context) : View(context) {
     // =====================================================================
 
     fun addAdjustmentLayer(adj: Adjustment): Layer {
+        settleShape()
         val b = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
         b.eraseColor(0)
         val l = Layer(b, adj.type.label)
@@ -1986,17 +2000,20 @@ class CanvasView(context: Context) : View(context) {
 
     /** 조정값을 바꾸는 중 (기록 없이 바로 보이기) */
     fun previewAdjustment(l: Layer, adj: Adjustment) {
+        settleShape()
         l.adjust = adj
         recompositeAll()
     }
 
     fun commitAdjustment(l: Layer, before: Adjustment?, after: Adjustment) {
+        settleShape()
         l.adjust = after
         if (before != after) pushAndRefresh(AdjEdit(l, before?.copy(), after.copy())) else recompositeAll()
     }
 
     /** 필터 미리보기 시작. 그릴 수 있는 레이어가 아니면 null */
     fun beginFilterPreview(): Layer? {
+        settleShape()
         val l = doc.current
         if (!l.isPaintable) {
             listener?.onMessage(when {
@@ -2037,6 +2054,7 @@ class CanvasView(context: Context) : View(context) {
     // =====================================================================
 
     fun setAnimation(enabled: Boolean) {
+        settleShape()
         if (playing) stopPlayback()
         doc.anim.enabled = enabled
         recompositeAll()
@@ -2063,6 +2081,7 @@ class CanvasView(context: Context) : View(context) {
     }
 
     fun startPlayback() {
+        settleShape()
         val frames = doc.frames()
         if (frames.isEmpty()) return
         if (stroking) return
@@ -2143,6 +2162,7 @@ class CanvasView(context: Context) : View(context) {
 
     /** 선택 영역 안을 지움 */
     fun clearInSelection() {
+        settleShape()
         val l = requirePaintable("지우기") ?: return
         val sel = selection ?: return
         val r = selectionRect() ?: return
@@ -2154,6 +2174,7 @@ class CanvasView(context: Context) : View(context) {
 
     /** 선택 영역을 현재 색으로 채움 */
     fun fillSelection() {
+        settleShape()
         requirePaintable("채우기") ?: return
         val sel = selection ?: return
         val b = RectF(); sel.computeBounds(b, true)
@@ -2163,6 +2184,7 @@ class CanvasView(context: Context) : View(context) {
 
     /** 선택 영역(없으면 레이어 전체)을 새 레이어로 복사. cut이면 원래 자리는 지움 */
     fun copySelectionToNewLayer(cut: Boolean) {
+        settleShape()
         val src = requirePaintable(if (cut) "잘라내기" else "복사") ?: return
         val sel = selection
         val nl = Layer.blank(doc.width, doc.height, src.name + if (cut) " (잘라냄)" else " (복사)")
@@ -2216,6 +2238,7 @@ class CanvasView(context: Context) : View(context) {
 
     /** 선택 영역(없으면 레이어의 그림 전체)을 떼어내서 변형 시작 */
     fun beginTransform(): Boolean {
+        settleShape()
         if (transforming || stroking) return false
         val l = doc.current
         if (l.isAdjust || l.isFolder) { listener?.onMessage("이 레이어는 변형할 수 없어요"); return false }
@@ -2449,6 +2472,7 @@ class CanvasView(context: Context) : View(context) {
     // =====================================================================
 
     fun addTextLayer(spec: TextSpec, x: Float, y: Float): Layer {
+        settleShape()
         val m = Matrix(); m.setTranslate(x, y)
         val sp = spec.withMatrix(m)
         val l = Layer.blank(doc.width, doc.height, "텍스트: " + spec.text.lineSequence().first().take(12))
@@ -2459,6 +2483,7 @@ class CanvasView(context: Context) : View(context) {
     }
 
     fun editText(l: Layer, newSpec: TextSpec) {
+        settleShape()
         val old = l.text ?: return
         val ns = TextSpec(newSpec.text, newSpec.size, newSpec.color, newSpec.font, newSpec.bold, newSpec.vertical,
             newSpec.outline, newSpec.outlineColor, old.matrix)
@@ -2474,6 +2499,7 @@ class CanvasView(context: Context) : View(context) {
 
     /** 사진을 새 레이어로 넣고(캔버스에 맞춤) 바로 변형 상태로 */
     fun importImageLayer(img: Bitmap, name: String): Layer {
+        settleShape()
         val l = Layer.blank(doc.width, doc.height, name)
         val s = min(1f, min(doc.width * 0.9f / img.width, doc.height * 0.9f / img.height))
         val w = img.width * s; val h = img.height * s
@@ -2518,6 +2544,7 @@ class CanvasView(context: Context) : View(context) {
     private fun block(l: Layer): List<Layer> = if (l.isFolder) childrenOf(l) + l else listOf(l)
 
     fun addFolder() {
+        settleShape()
         val before = snapshot()
         val cur = doc.current
         val f = Layer(Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888), "폴더 " + doc.nextLayerName().removePrefix("레이어 "))
@@ -2535,6 +2562,7 @@ class CanvasView(context: Context) : View(context) {
     }
 
     fun moveIntoFolder() {
+        settleShape()
         val cur = doc.current
         if (cur.isFolder || cur.parent != null) { listener?.onMessage("이미 폴더 안에 있거나 폴더예요"); return }
         val i = doc.layers.indexOf(cur)
@@ -2555,6 +2583,7 @@ class CanvasView(context: Context) : View(context) {
     }
 
     fun moveOutOfFolder() {
+        settleShape()
         val cur = doc.current
         val f = cur.parent ?: run { listener?.onMessage("폴더 안의 레이어가 아니에요"); return }
         val before = snapshot()
@@ -2565,12 +2594,14 @@ class CanvasView(context: Context) : View(context) {
     }
 
     fun toggleFolderCollapsed(f: Layer) {
+        settleShape()
         f.collapsed = !f.collapsed
         listener?.onLayersChanged()
     }
 
     /** 폴더 안 레이어들을 하나로 합쳐 일반 레이어로 */
     fun mergeFolder() {
+        settleShape()
         val f = doc.current.let { if (it.isFolder) it else it.parent } ?: run { listener?.onMessage("폴더를 고르세요"); return }
         val before = snapshot()
         val kids = childrenOf(f)
@@ -2737,6 +2768,9 @@ class CanvasView(context: Context) : View(context) {
         else StrokeStyle(if (brushType.smudge) st.type else brushType, -1, brushSize, brushOpacity, color, false, st.usePressureSize, st.usePressureOpacity, st.symmetric)
         renderShape()
     }
+
+    /** 레이어·문서를 바꾸는 작업 전에 고치던 도형을 먼저 확정 */
+    private fun settleShape() { if (shapeEdit != null) finishShapeEdit() }
 
     /** 도형 확정 → 레이어에 그려짐 (되돌리기 가능) */
     fun finishShapeEdit() {

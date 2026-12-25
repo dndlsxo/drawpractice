@@ -284,6 +284,7 @@ class Phase2Test {
         ui { cv.addVectorLayer(); cv.tool = Tool.SHAPE; cv.shapeType = ShapeType.RECT; cv.shapeFill = false; cv.brushSize = 4f }
         val l = cv.doc.current
         pen(100f, 100f, 300f, 200f)
+        ui { cv.finishShapeEdit() }
         assertEquals("도형 테두리도 벡터 선", 1, l.vector!!.size)
         assertTrue(alpha(l, 200, 100) > 150)
         ui { cv.tool = Tool.VECTOR_EDIT }
